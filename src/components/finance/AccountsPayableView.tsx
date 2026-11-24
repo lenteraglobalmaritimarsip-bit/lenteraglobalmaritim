@@ -1176,7 +1176,10 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
                       <td className="p-3.5 font-mono text-slate-500">{(currentPage - 1) * pageSize + index + 1}</td>
                       {mode === 'HISTORY' && <td className="p-3.5 text-slate-700">{voucher.paidAt ? formatDate(voucher.paidAt) : '-'}</td>}
                       <td className="p-3.5 font-mono text-slate-700">{voucher.voucherNumber || '-'}</td>
-                      <td className="whitespace-nowrap p-3.5 font-mono font-bold text-slate-900">{voucher.requestNumber}</td>
+                      <td className="whitespace-nowrap p-3.5 font-mono font-bold text-slate-900">
+                        {voucher.requestNumber}
+                        {voucher.paymentBatchNumber && <div className="mt-1 text-[10px] font-semibold text-blue-700">Batch: {voucher.paymentBatchNumber}</div>}
+                      </td>
                       <td className="whitespace-nowrap p-3.5 text-slate-700">{formatDate(voucher.requestDate)}</td>
                       <td className="whitespace-nowrap p-3.5 text-slate-700">{formatDate(voucher.requestedPaymentDate)}</td>
                       {mode === 'HISTORY' && (

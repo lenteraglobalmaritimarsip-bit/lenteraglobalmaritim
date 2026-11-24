@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, Eye, EyeOff, Wallet } from 'lucide-react';
-import { AccountsReceivableEntry, BankAccount, CashBalanceAdjustment, Currency, PaymentVoucher } from '../../types';
+import { AccountsReceivableEntry, BankAccount, CashBalanceAdjustment, Currency, PaymentBatch, PaymentVoucher } from '../../types';
 import { loadAccountsReceivableHistory } from '../../lib/api';
 import { todayISO } from '../../utils/date';
 import { getPaymentVoucherPaymentEvents } from '../../utils/paymentVoucherHistory';
@@ -9,6 +9,7 @@ import { DateInput } from '../shared/DateInput';
 interface CashBalanceViewProps {
   bankAccounts: BankAccount[];
   paymentVouchers: PaymentVoucher[];
+  paymentBatches: PaymentBatch[];
   cashBalanceAdjustments: CashBalanceAdjustment[];
   branchName: string;
 }
@@ -80,12 +81,24 @@ const toExpenseTransaction = (voucher: PaymentVoucher): DailyTransaction => ({
   exchangeRate: Number(voucher.exchangeRateUSDToIDR) || 0,
 });
 
+const toBatchExpenseTransaction = (batch: PaymentBatch): DailyTransaction => ({
+  id: batch.id,
+  direction: 'OUT',
+  reference: batch.batchNumber,
+  party: batch.paidTo || batch.vendorName || '-',
+  job: [...new Set(batch.allocations.flatMap((allocation) => allocation.jobNumbers))].join(', ') || '-',
+  remark: batch.bankTransferReference ? `Transfer ${batch.bankTransferReference}` : `Payment Batch ${batch.batchNumber}`,
+  idrAmount: batch.currency === 'IDR' ? batch.totalAmount : 0,
+  usdAmount: batch.currency === 'USD' ? batch.totalAmount : 0,
+  exchangeRate: 0,
+});
+
 const formatNumber = (amount: number, currency: Currency) => new Intl.NumberFormat(
   'en-US',
   { minimumFractionDigits: currency === 'IDR' ? 0 : 2, maximumFractionDigits: currency === 'IDR' ? 0 : 2 },
 ).format(amount || 0);
 
-export const CashBalanceView: React.FC<CashBalanceViewProps> = ({ bankAccounts, paymentVouchers, cashBalanceAdjustments, branchName }) => {
+export const CashBalanceView: React.FC<CashBalanceViewProps> = ({ bankAccounts, paymentVouchers, paymentBatches, cashBalanceAdjustments, branchName }) => {
   const [date, setDate] = useState(todayISO());
   const [showBalances, setShowBalances] = useState(false);
   const [receivableEntries, setReceivableEntries] = useState<AccountsReceivableEntry[]>([]);
@@ -108,7 +121,11 @@ export const CashBalanceView: React.FC<CashBalanceViewProps> = ({ bankAccounts, 
   const balances = useMemo(() => {
     const paymentEvents = paymentVouchers
       .filter((voucher) => !voucher.branchName || voucher.branchName.trim().toLocaleLowerCase() === branchName.trim().toLocaleLowerCase())
-      .flatMap(getPaymentVoucherPaymentEvents);
+      .flatMap(getPaymentVoucherPaymentEvents)
+      .filter((voucher) => !voucher.paymentBatchId);
+    const branchBatches = paymentBatches.filter((batch) =>
+      !batch.branchName || batch.branchName.trim().toLocaleLowerCase() === branchName.trim().toLocaleLowerCase(),
+    );
     return bankAccounts.map((account) => {
       const openingBalance = getFixedOpeningBalance(account);
       const currency = account.currency || openingBalance?.currency || 'IDR';
@@ -122,16 +139,20 @@ export const CashBalanceView: React.FC<CashBalanceViewProps> = ({ bankAccounts, 
       const expenseVouchers = paymentEvents.filter((voucher) =>
         voucher.paidFromBankAccountId === account.id
         && transactionDate(voucher.paidAt) === date);
+      const batchExpenses = branchBatches.filter((batch) =>
+        batch.paidFromBankAccountId === account.id
+        && transactionDate(batch.paidAt) === date);
       const transactions = [
         ...incomeTransactions,
         ...expenseVouchers.map(toExpenseTransaction),
+        ...batchExpenses.map(toBatchExpenseTransaction),
       ].sort((first, second) => first.reference.localeCompare(second.reference));
       const income = incomeTransactions.reduce((sum, transaction) =>
         sum + (currency === 'IDR' ? transaction.idrAmount : transaction.usdAmount), 0);
       const expense = expenseVouchers.reduce((sum, voucher) => {
         const amount = paymentTotal(voucher);
         return sum + ((voucher.currency || 'IDR') === currency ? amount : 0);
-      }, 0);
+      }, 0) + batchExpenses.reduce((sum, batch) => sum + (batch.currency === currency ? batch.totalAmount : 0), 0);
       let opening: number | null = null;
 
       if (openingBalance && date >= OPENING_BALANCE_EFFECTIVE_DATE) {
@@ -147,12 +168,18 @@ export const CashBalanceView: React.FC<CashBalanceViewProps> = ({ bankAccounts, 
             && transactionDate(voucher.paidAt) >= OPENING_BALANCE_EFFECTIVE_DATE
             && transactionDate(voucher.paidAt) < date)
           .reduce((sum, voucher) => sum + paymentTotal(voucher), 0);
+        const batchExpenseBeforeDate = branchBatches
+          .filter((batch) => batch.paidFromBankAccountId === account.id
+            && batch.currency === currency
+            && transactionDate(batch.paidAt) >= OPENING_BALANCE_EFFECTIVE_DATE
+            && transactionDate(batch.paidAt) < date)
+          .reduce((sum, batch) => sum + batch.totalAmount, 0);
         const effectiveAdjustments = cashBalanceAdjustments.filter((adjustment) =>
           adjustment.bankAccountId === account.id
           && adjustment.currency === currency
           && adjustment.effectiveDate <= date);
         const adjustmentTotal = effectiveAdjustments.reduce((sum, adjustment) => sum + Number(adjustment.amount || 0), 0);
-        opening = openingBalance.amount + incomeBeforeDate - expenseBeforeDate + adjustmentTotal;
+        opening = openingBalance.amount + incomeBeforeDate - expenseBeforeDate - batchExpenseBeforeDate + adjustmentTotal;
       }
 
       return {
@@ -165,7 +192,7 @@ export const CashBalanceView: React.FC<CashBalanceViewProps> = ({ bankAccounts, 
         transactions,
       };
     });
-  }, [bankAccounts, cashBalanceAdjustments, date, paymentVouchers, receivableEntries]);
+  }, [bankAccounts, cashBalanceAdjustments, date, paymentBatches, paymentVouchers, receivableEntries]);
 
   const inputClass = 'w-44 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-blue-500';
 

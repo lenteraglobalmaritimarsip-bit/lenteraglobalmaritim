@@ -50,6 +50,8 @@ const PDA_COST_CATEGORIES = [
   ['SUPPLY_PROVISION', 'Supply Provision'],
   ['DELIVERY_SPAREPART', 'Delivery Sparepart'],
   ['DELIVERY_LIFERAFT_SUPPLY', 'Delivery Lifearft Supply'],
+  ['TECHNICAL_STORE', 'Technical Store'],
+  ['VISIT_DOCTOR', 'Visit Doctor'],
   ['AGENCY_FEE', 'Agency Fee'],
 ] as const;
 

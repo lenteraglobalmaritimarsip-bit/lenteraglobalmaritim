@@ -47,6 +47,8 @@ Payment Voucher PPh rates: on an existing database, back up the database and app
 
 Payment Voucher ePDA detail fields: before deploying the updated API/frontend to an existing database, back up the database and apply `database/migrations/20261035_add_payment_voucher_epda_fields.sql` and `database/migrations/20261036_add_payment_voucher_tariff_type.sql`. Existing voucher rows keep their amount with `price = amount` and `quantity = 1`. Fresh installs get these columns from `database/schema.sql`.
 
+Payment Batch: before deploying the updated API/frontend to an existing database, back up the database and apply `database/migrations/20261124_add_payment_batches.sql` once. Fresh installs get the table from `database/schema.sql`. The batch record stores the single transfer and its voucher allocations; do not remove or edit historical batches.
+
 The Accounting `Rincian Laba` report uses `GET /api/accounting.php?action=profit-loss-monthly&year=YYYY&scope=ALL` (or `scope=BRANCH&branchId=...` / `scope=HISTORICAL`) to aggregate posted journals by account and month in one query. This report adds no database tables or migrations.
 
 The central `DIRECTOR` role is read-only across branches and can view financial summaries, assets, posted journals, vessel calls, and recent activity logs. On an existing database, apply `database/migrations/20261034_add_director_role.sql` before assigning the role. The application-state API rejects Director writes; Accounting journal and asset mutation endpoints remain exclusive to `ACCOUNTING`.

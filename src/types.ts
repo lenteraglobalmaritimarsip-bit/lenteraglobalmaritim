@@ -388,6 +388,9 @@ export type PaymentVoucherStatus = 'PENDING_MANAGER' | 'APPROVED' | 'REJECTED' |
 export interface PaymentVoucherPaymentRecord {
   voucherNumber: string;
   journalNumber?: string;
+  paymentBatchId?: string;
+  paymentBatchNumber?: string;
+  bankTransferReference?: string;
   paidBy: string;
   accountingSignerName?: string;
   paidAt: string;
@@ -404,6 +407,44 @@ export interface PaymentVoucherPaymentRecord {
   paymentJournalLines?: FinanceJournalLine[];
 }
 
+export interface PaymentBatchAllocation {
+  voucherId: string;
+  requestNumber: string;
+  voucherNumber: string;
+  branchName: string;
+  branchId?: string;
+  jobNumbers: string[];
+  amount: number;
+}
+
+export interface PaymentBatch {
+  id: string;
+  batchNumber: string;
+  branchName: string;
+  branchId?: string;
+  createdByUserId?: string;
+  currency: Currency;
+  vendorPartnerId?: string;
+  vendorName: string;
+  paidTo: string;
+  bankName: string;
+  accountNumber: string;
+  paidFromBankAccountId: string;
+  sourceBankName: string;
+  sourceAccountName: string;
+  sourceAccountNumber: string;
+  paymentDate: string;
+  paidAt: string;
+  paidBy: string;
+  accountingSignerName: string;
+  bankTransferReference: string;
+  paymentProofName?: string;
+  paymentProofDataUrl?: string;
+  totalAmount: number;
+  allocations: PaymentBatchAllocation[];
+  createdAt: string;
+}
+
 export interface PaymentVoucher {
   id: string;
   branchName?: string;
@@ -416,6 +457,9 @@ export interface PaymentVoucher {
   exchangeRateUSDToIDR?: number;
   exchangeRateDate?: string;
   paidFromBankAccountId?: string;
+  paymentBatchId?: string;
+  paymentBatchNumber?: string;
+  bankTransferReference?: string;
   requestedPaymentDate: string;
   jobInfo: 'OPERASIONAL' | 'JOB_VESSEL';
   requestBy: string;
@@ -915,6 +959,7 @@ export type ActiveTab =
   | 'FINANCE_ACCOUNTS_PAYABLE'
   | 'FINANCE_ACCOUNTS_PAYABLE_INPUT'
   | 'FINANCE_ACCOUNTS_PAYABLE_HISTORY'
+  | 'FINANCE_PAYMENT_BATCH'
   | 'FINANCE_CREATE_VOUCHER'
   | 'FINANCE_EDIT_VOUCHER'
   | 'FINANCE_PAYMENT_HISTORY'
@@ -940,6 +985,7 @@ export interface DatabaseState {
   chartOfAccounts: ChartOfAccount[];
   cashBalanceAdjustments: CashBalanceAdjustment[];
   paymentVouchers: PaymentVoucher[];
+  paymentBatches: PaymentBatch[];
   jobCalls: JobCall[];
   currentRole: UserRole;
   selectedJobId: string;

@@ -10,6 +10,8 @@ import {
   BankAccount,
   ChartOfAccount,
   CashBalanceAdjustment,
+  PaymentBatch,
+  PaymentBatchAllocation,
   PaymentVoucher,
   PaymentVoucherPaymentRecord,
   JobCall,
@@ -49,6 +51,7 @@ export interface DatabaseState {
   chartOfAccounts: ChartOfAccount[];
   cashBalanceAdjustments: CashBalanceAdjustment[];
   paymentVouchers: PaymentVoucher[];
+  paymentBatches: PaymentBatch[];
   jobCalls: JobCall[];
   reservedJobIds?: string[];
   currentRole: UserRole;
@@ -196,6 +199,7 @@ class DatabaseService {
       chartOfAccounts: [],
       cashBalanceAdjustments: [],
       paymentVouchers: [],
+      paymentBatches: [],
       jobCalls: withoutRemovedJobCalls(LOCAL_INITIAL_JOB_CALLS),
       currentRole: 'ADMIN',
       selectedJobId: LOCAL_INITIAL_JOB_CALLS[0]?.jobId || '',
@@ -216,6 +220,7 @@ class DatabaseService {
         users: remote.state.users,
         jobCalls: remote.state.jobCalls,
         auditLogs: remote.state.auditLogs,
+        paymentBatches: remote.state.paymentBatches || [],
         currentRole: this.actor.role,
       };
       this.apiRevision = (await dataApi.save(this.state, this.apiRevision)).revision;
@@ -224,6 +229,7 @@ class DatabaseService {
       this.state = {
         ...remote.state,
         branches: remote.state.branches?.length ? remote.state.branches : INITIAL_BRANCHES,
+        paymentBatches: remote.state.paymentBatches || [],
         jobCalls: migration.jobCalls,
         currentRole: this.actor.role,
       };
@@ -251,6 +257,7 @@ class DatabaseService {
     this.state = {
       ...remote.state,
       branches: remote.state.branches?.length ? remote.state.branches : INITIAL_BRANCHES,
+      paymentBatches: remote.state.paymentBatches || [],
       jobCalls: migration.jobCalls,
       currentRole: this.actor.role,
     };
@@ -382,6 +389,37 @@ class DatabaseService {
     this.notify();
   }
 
+  private async persistPaymentBatchMutation(
+    previousVouchers: PaymentVoucher[],
+    previousBatches: PaymentBatch[],
+    previousAuditLogs: DatabaseState['auditLogs'],
+  ): Promise<void> {
+    if (!this.saveToStorage(false)) {
+      this.state.paymentVouchers = previousVouchers;
+      this.state.paymentBatches = previousBatches;
+      this.state.auditLogs = previousAuditLogs;
+      this.notify();
+      throw new Error('Payment Batch gagal disimpan ke database XAMPP.');
+    }
+
+    if (apiAuth.enabled) {
+      await this.apiSaveQueue;
+      if (this.apiSyncError) {
+        const message = this.apiSyncError instanceof Error
+          ? this.apiSyncError.message
+          : String(this.apiSyncError);
+        this.state.paymentVouchers = previousVouchers;
+        this.state.paymentBatches = previousBatches;
+        this.state.auditLogs = previousAuditLogs;
+        this.stateVersion += 1;
+        this.notify();
+        throw new Error(`Payment Batch gagal disimpan ke database: ${message}`);
+      }
+    }
+
+    this.notify();
+  }
+
   public subscribe(listener: (state: DatabaseState) => void): () => void {
     this.listeners.push(listener);
     return () => {
@@ -441,6 +479,7 @@ class DatabaseService {
       chartOfAccounts: this.state.chartOfAccounts || [],
       cashBalanceAdjustments: retainedAdjustments,
       paymentVouchers: [],
+      paymentBatches: [],
       jobCalls: withoutRemovedJobCalls(LOCAL_INITIAL_JOB_CALLS),
       currentRole: this.state.currentRole,
       selectedJobId: LOCAL_INITIAL_JOB_CALLS[0]?.jobId || '',
@@ -960,6 +999,197 @@ class DatabaseService {
       }, max);
     }, 0);
     return `PV${branchCode}-${String(maxSequence + 1).padStart(4, '0')}-${suffix}`;
+  }
+
+  public getNextPaymentBatchNumber(paymentDate: string, branch = this.getActorBranch()): string {
+    const date = new Date(`${paymentDate}T00:00:00`);
+    const valid = Number.isNaN(date.getTime()) ? new Date() : date;
+    const suffix = `${String(valid.getMonth() + 1).padStart(2, '0')}${String(valid.getFullYear()).slice(-2)}`;
+    const branchCode = branchCodeFor(branch, this.state.branches);
+    const pattern = new RegExp(`^PB${branchCode}-(\\d+)-(\\d{4})$`);
+    const maxSequence = (this.state.paymentBatches || []).reduce((max, batch) => {
+      const match = pattern.exec(batch.batchNumber);
+      return match && match[2] === suffix ? Math.max(max, Number(match[1])) : max;
+    }, 0);
+    return `PB${branchCode}-${String(maxSequence + 1).padStart(4, '0')}-${suffix}`;
+  }
+
+  public async createPaymentBatch(input: {
+    voucherIds: string[];
+    paymentDate: string;
+    paidFromBankAccountId: string;
+    accountingSignerName: string;
+    bankTransferReference?: string;
+    paymentProofName?: string;
+    paymentProofDataUrl?: string;
+  }): Promise<PaymentBatch> {
+    if (this.actor.role !== 'FINANCE') throw new Error('Hanya Finance yang dapat memproses Payment Batch.');
+    const branchName = this.getActorBranch();
+    const branchId = this.actor.branchId || getBranchByValue(branchName, this.state.branches)?.id;
+    const branchCode = branchCodeFor(branchName, this.state.branches);
+    const isJktFinance = branchCode === 'JKT';
+    const paymentDate = input.paymentDate.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)) throw new Error('Tanggal pembayaran tidak valid.');
+    const [year, month, day] = paymentDate.split('-').map(Number);
+    const checkedDate = new Date(Date.UTC(year, month - 1, day));
+    if (checkedDate.getUTCFullYear() !== year || checkedDate.getUTCMonth() !== month - 1 || checkedDate.getUTCDate() !== day) {
+      throw new Error('Tanggal pembayaran tidak valid.');
+    }
+    const voucherIds = [...new Set(input.voucherIds.map((id) => id.trim()).filter(Boolean))];
+    if (voucherIds.length < 2) throw new Error('Pilih sedikitnya dua voucher untuk membuat Payment Batch.');
+    if (input.bankTransferReference && input.bankTransferReference.trim().length > 150) {
+      throw new Error('Referensi transfer maksimal 150 karakter.');
+    }
+
+    const selectedVouchers = voucherIds.map((id) =>
+      (this.state.paymentVouchers || []).find((voucher) => voucher.id === id),
+    );
+    if (selectedVouchers.some((voucher) => !voucher)) throw new Error('Ada voucher yang tidak ditemukan. Muat ulang data sebelum mencoba kembali.');
+    const vouchers = selectedVouchers.filter((voucher): voucher is PaymentVoucher => !!voucher);
+    const alreadyBatched = new Set((this.state.paymentBatches || [])
+      .flatMap((batch) => batch.allocations.map((allocation) => allocation.voucherId)));
+    if (vouchers.some((voucher) => voucher.status !== 'APPROVED' || alreadyBatched.has(voucher.id))) {
+      throw new Error('Payment Batch hanya dapat berisi voucher yang disetujui dan belum pernah dibayar.');
+    }
+
+    const first = vouchers[0];
+    const normalize = (value: string | undefined) => (value || '').trim().toLocaleLowerCase();
+    const sameVendor = (left: PaymentVoucher, right: PaymentVoucher) =>
+      left.vendorPartnerId && right.vendorPartnerId
+        ? left.vendorPartnerId === right.vendorPartnerId
+        : normalize(left.vendorName) === normalize(right.vendorName);
+    if (vouchers.some((voucher) =>
+      !sameVendor(first, voucher)
+      || normalize(voucher.vendorName) !== normalize(first.vendorName)
+      || normalize(voucher.paidTo) !== normalize(first.paidTo)
+      || normalize(voucher.bankName) !== normalize(first.bankName)
+      || (voucher.accountNumber || '').replace(/\s+/g, '') !== (first.accountNumber || '').replace(/\s+/g, '')
+      || (voucher.currency || 'IDR') !== (first.currency || 'IDR')
+    )) {
+      throw new Error('Voucher yang dipilih harus memiliki vendor, rekening tujuan, dan mata uang yang sama.');
+    }
+
+    if (!isJktFinance && vouchers.some((voucher) =>
+      (voucher.branchId && branchId)
+        ? voucher.branchId !== branchId
+        : normalize(voucher.branchName) !== normalize(branchName),
+    )) {
+      throw new Error('Finance hanya dapat membuat batch untuk voucher dari branch sendiri.');
+    }
+    const bankAccount = (this.state.bankAccounts || []).find((account) => account.id === input.paidFromBankAccountId);
+    if (!bankAccount) throw new Error('Pilih rekening sumber pembayaran.');
+    if (!bankAccount.currency || bankAccount.currency !== (first.currency || 'IDR')) {
+      throw new Error(`Pilih rekening sumber dengan mata uang ${first.currency || 'IDR'}.`);
+    }
+    if ((bankAccount.branchId && branchId)
+      ? bankAccount.branchId !== branchId
+      : normalize(bankAccount.branchName) !== normalize(branchName)) {
+      throw new Error('Rekening sumber harus dimiliki branch Finance yang sedang login.');
+    }
+    const accountingSignerName = input.accountingSignerName.trim();
+    const accountingSigner = (this.state.users || []).find((user) =>
+      user.role === 'DIRECTOR' && user.status === 'ACTIVE' && user.name === accountingSignerName,
+    );
+    if (!accountingSigner) throw new Error('Pilih pejabat Direktur aktif pada field Mengetahui Pembukuan.');
+
+    const totalAmount = Math.round(vouchers.reduce((sum, voucher) => sum + Number(voucher.totalPaidAmount || 0), 0) * 100) / 100;
+    if (totalAmount <= 0) throw new Error('Total pembayaran harus lebih besar dari nol.');
+    const id = `PB-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const batchNumber = this.getNextPaymentBatchNumber(paymentDate, branchName);
+    const paidAt = `${paymentDate}T12:00:00Z`;
+    const previousVouchers = this.state.paymentVouchers;
+    const previousBatches = this.state.paymentBatches || [];
+    const previousAuditLogs = this.state.auditLogs;
+    let updatedVouchers = [...previousVouchers];
+    const allocations: PaymentBatchAllocation[] = [];
+
+    try {
+      for (const voucher of vouchers) {
+        this.state.paymentVouchers = updatedVouchers;
+        const voucherNumber = voucher.voucherNumber
+          || this.getNextFinanceVoucherNumber(paymentDate, voucher.branchName || branchName);
+        const amount = Math.round(Number(voucher.totalPaidAmount || 0) * 100) / 100;
+        const paymentRecord: PaymentVoucherPaymentRecord = {
+          voucherNumber,
+          journalNumber: voucher.journalNumber,
+          paymentBatchId: id,
+          paymentBatchNumber: batchNumber,
+          bankTransferReference: input.bankTransferReference?.trim() || '',
+          paidBy: this.actor.name,
+          accountingSignerName: accountingSigner.name,
+          paidAt,
+          paidFromBankAccountId: bankAccount.id,
+          bankName: voucher.bankName,
+          accountNumber: voucher.accountNumber,
+          paymentDescription: `Payment Batch ${batchNumber}`,
+          paymentTotalAmount: amount,
+        };
+        const updatedVoucher: PaymentVoucher = {
+          ...voucher,
+          voucherNumber,
+          status: 'PAID',
+          paidBy: this.actor.name,
+          accountingSignerName: accountingSigner.name,
+          paidAt,
+          paymentSurcharge: 0,
+          paymentOtherExpenses: 0,
+          paymentDescription: `Payment Batch ${batchNumber}`,
+          paymentTotalAmount: amount,
+          paidFromBankAccountId: bankAccount.id,
+          paymentHistory: [...(voucher.paymentHistory || []), paymentRecord],
+        };
+        updatedVouchers = updatedVouchers.map((item) => item.id === voucher.id ? updatedVoucher : item);
+        allocations.push({
+          voucherId: voucher.id,
+          requestNumber: voucher.requestNumber,
+          voucherNumber,
+          branchName: voucher.branchName || branchName,
+          branchId: voucher.branchId || branchId,
+          jobNumbers: [...new Set(voucher.items.map((item) => item.jobNumber).filter(Boolean))],
+          amount,
+        });
+      }
+    } finally {
+      this.state.paymentVouchers = previousVouchers;
+    }
+
+    const batch: PaymentBatch = {
+      id,
+      batchNumber,
+      branchName,
+      branchId,
+      createdByUserId: this.actor.id,
+      currency: first.currency || 'IDR',
+      vendorPartnerId: first.vendorPartnerId || '',
+      vendorName: first.vendorName,
+      paidTo: first.paidTo,
+      bankName: first.bankName,
+      accountNumber: first.accountNumber,
+      paidFromBankAccountId: bankAccount.id,
+      sourceBankName: bankAccount.bankName,
+      sourceAccountName: bankAccount.accountName,
+      sourceAccountNumber: bankAccount.accountNumber,
+      paymentDate,
+      paidAt,
+      paidBy: this.actor.name,
+      accountingSignerName: accountingSigner.name,
+      bankTransferReference: input.bankTransferReference?.trim() || '',
+      paymentProofName: input.paymentProofName || '',
+      paymentProofDataUrl: input.paymentProofDataUrl || '',
+      totalAmount,
+      allocations,
+      createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    };
+    this.state.paymentVouchers = updatedVouchers;
+    this.state.paymentBatches = [batch, ...previousBatches];
+    this.audit(
+      'PAY',
+      'PAYMENT_BATCH',
+      `Paid ${allocations.length} payment vouchers through Payment Batch ${batchNumber}`,
+      id,
+    );
+    await this.persistPaymentBatchMutation(previousVouchers, previousBatches, previousAuditLogs);
+    return batch;
   }
 
   public getNextOperationalJobNumber(requestDate: string): string {

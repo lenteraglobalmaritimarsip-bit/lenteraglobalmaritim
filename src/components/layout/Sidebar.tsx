@@ -3,7 +3,7 @@ import {
   Users, Building2, Ship, MapPin, Coins, Receipt, LayoutDashboard, Newspaper,
   FileQuestion, FileSpreadsheet, FolderKanban, CheckSquare, ArrowDownToLine,
   ArrowUpFromLine, FileText, ChevronRight, ChevronDown, CircleDollarSign, CreditCard,
-  ClipboardCheck, Calculator, Handshake, Wallet, BookOpen
+  ClipboardCheck, Calculator, Handshake, Wallet, BookOpen, Layers3
 } from 'lucide-react';
 import { UserRole, ActiveTab } from '../../types';
 import { formatDateLong } from '../../utils/date';
@@ -162,6 +162,7 @@ export const Sidebar: React.FC<SidebarProps> = ({currentRole,activeTab,onSelectT
           </button>
           {accountsPayableOpen && <div className="maritim-subnav maritim-subnav-static">
             {item({label:'Input Payable',tab:'FINANCE_ACCOUNTS_PAYABLE_INPUT',icon:FileText})}
+            {item({label:'Payment Batch',tab:'FINANCE_PAYMENT_BATCH',icon:Layers3})}
             {item({label:'View Payable',tab:'FINANCE_ACCOUNTS_PAYABLE_HISTORY',icon:ClipboardCheck})}
             {item({label:'History Payable',tab:'FINANCE_HISTORY_REPORT',icon:FileSpreadsheet})}
           </div>}

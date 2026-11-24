@@ -24,6 +24,7 @@ import { EditVoucherView } from './components/fda/EditVoucherView';
 import { FinanceView } from './components/finance/FinanceView';
 import { AccountsReceivableView } from './components/finance/AccountsReceivableView';
 import { AccountsPayableView } from './components/finance/AccountsPayableView';
+import { PaymentBatchView } from './components/finance/PaymentBatchView';
 import { FinancialHistoryView } from './components/finance/FinancialHistoryView';
 import { FinanceRecapView } from './components/finance/FinanceRecapView';
 import { CashBalanceView } from './components/finance/CashBalanceView';
@@ -451,6 +452,15 @@ export default function App() {
       ? voucher.branchId === currentBranchId
       : branchKey(voucherBranch) === currentBranchKey;
   });
+  const financeBatchVouchers = isJktFinanceBypass ? (data.paymentVouchers || []) : branchPaymentVouchers;
+  const financePaymentBatches = (data.paymentBatches || []).filter((batch) =>
+    (currentBranchId && batch.branchId
+      ? batch.branchId === currentBranchId
+      : branchKey(batch.branchName) === currentBranchKey)
+    || batch.allocations.some((allocation) => currentBranchId && allocation.branchId
+      ? allocation.branchId === currentBranchId
+      : branchKey(allocation.branchName) === currentBranchKey),
+  );
   const financeVoucherApprovers = data.users.filter((user: User) =>
     user.status === 'ACTIVE' && (
       user.role === 'DIRECTOR' ||
@@ -899,6 +909,17 @@ export default function App() {
             )}
 
             {/* 5. FINANCE VIEWS */}
+            {currentRole === 'FINANCE' && activeTab === 'FINANCE_PAYMENT_BATCH' && (
+              <PaymentBatchView
+                paymentVouchers={financeBatchVouchers}
+                paymentBatches={financePaymentBatches}
+                bankAccounts={branchBankAccounts}
+                directorUsers={activeDirectorUsers}
+                branchName={currentUser?.branch || ''}
+                canPayAcrossBranches={isJktFinanceBypass}
+              />
+            )}
+
             {currentRole === 'FINANCE' && (activeTab === 'FINANCE_ACCOUNTS_PAYABLE' || activeTab === 'FINANCE_ACCOUNTS_PAYABLE_INPUT') && (
               <AccountsPayableView
                 mode="INPUT"
@@ -959,13 +980,14 @@ export default function App() {
               <CashBalanceView
                 bankAccounts={branchBankAccounts}
                 paymentVouchers={branchPaymentVouchers}
+                paymentBatches={financePaymentBatches}
                 cashBalanceAdjustments={data.cashBalanceAdjustments || []}
                 branchName={currentUser.branch}
               />
             )}
 
             {currentRole === 'FINANCE' && activeTab === 'FINANCE_HISTORY_REPORT' && (
-              <FinancialHistoryView paymentVouchers={branchPaymentVouchers} jobCalls={roleVisibleJobCalls} bankAccounts={branchBankAccounts} />
+              <FinancialHistoryView paymentVouchers={branchPaymentVouchers} paymentBatches={financePaymentBatches} jobCalls={roleVisibleJobCalls} bankAccounts={branchBankAccounts} />
             )}
 
             {currentRole === 'FINANCE' && activeTab === 'FINANCE_RECEIVABLE_INPUT' && (

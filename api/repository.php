@@ -233,6 +233,37 @@ function loadAppState(): array
         'createdBy' => $row['created_by'],
         'createdAt' => appDateTime($row['created_at']) ?? '',
     ], tableRows('cash_balance_adjustments'));
+    $paymentBatches = array_map(static function (array $row): array {
+        $allocations = json_decode((string) ($row['allocations'] ?? ''), true);
+        if (!is_array($allocations)) $allocations = [];
+        return [
+            'id' => $row['id'],
+            'batchNumber' => $row['batch_number'],
+            'branchName' => branchCodeFromId($row['branch_id'] ?? null, $row['branch_name'] ?? ''),
+            'branchId' => branchDisplayId($row['branch_id'] ?? null) ?? branchIdFromValue($row['branch_name'] ?? ''),
+            'createdByUserId' => $row['created_by_user_id'] ?? null,
+            'currency' => $row['currency'],
+            'vendorPartnerId' => $row['vendor_partner_id'] ?? '',
+            'vendorName' => $row['vendor_name'],
+            'paidTo' => $row['paid_to'],
+            'bankName' => $row['bank_name'],
+            'accountNumber' => $row['account_number'],
+            'paidFromBankAccountId' => $row['paid_from_bank_account_id'],
+            'sourceBankName' => $row['source_bank_name'],
+            'sourceAccountName' => $row['source_account_name'],
+            'sourceAccountNumber' => $row['source_account_number'],
+            'paymentDate' => (string) $row['payment_date'],
+            'paidAt' => appDateTime($row['paid_at']) ?? '',
+            'paidBy' => $row['paid_by'],
+            'accountingSignerName' => $row['accounting_signer_name'],
+            'bankTransferReference' => $row['bank_transfer_reference'] ?? '',
+            'paymentProofName' => $row['payment_proof_name'] ?? '',
+            'paymentProofDataUrl' => $row['payment_proof_data_url'] ?? '',
+            'totalAmount' => (float) $row['total_amount'],
+            'allocations' => $allocations,
+            'createdAt' => appDateTime($row['created_at']) ?? '',
+        ];
+    }, tableRows('payment_batches'));
     $voucherItems = [];
     foreach (tableRows('payment_voucher_items') as $row) {
         $voucherItems[$row['voucher_id']][] = [
@@ -440,7 +471,7 @@ function loadAppState(): array
         static fn (array $row): bool => !in_array($row['action'] ?? '', ['ERROR_CORRECTION', 'ERROR_CORRECTION_PAID'], true),
     )));
     $reservedJobIds = array_column(tableRows('job_call_number_registry'), 'job_id');
-    return ['branches' => $branches, 'users' => $users, 'customers' => $customers, 'vessels' => $vessels, 'ports' => $ports, 'zones' => $zones, 'fixTariffs' => $fixTariffs, 'expensesItems' => $expensesItems, 'chartOfAccounts' => $chartOfAccounts, 'vendorPartners' => $vendorPartners, 'bankAccounts' => $bankAccounts, 'cashBalanceAdjustments' => $cashBalanceAdjustments, 'paymentVouchers' => $paymentVouchers, 'jobCalls' => $jobCalls, 'reservedJobIds' => $reservedJobIds, 'currentRole' => $_SESSION['user']['role'] ?? 'ADMIN', 'selectedJobId' => $jobCalls[0]['jobId'] ?? '', 'auditLogs' => $auditLogs];
+    return ['branches' => $branches, 'users' => $users, 'customers' => $customers, 'vessels' => $vessels, 'ports' => $ports, 'zones' => $zones, 'fixTariffs' => $fixTariffs, 'expensesItems' => $expensesItems, 'chartOfAccounts' => $chartOfAccounts, 'vendorPartners' => $vendorPartners, 'bankAccounts' => $bankAccounts, 'cashBalanceAdjustments' => $cashBalanceAdjustments, 'paymentVouchers' => $paymentVouchers, 'paymentBatches' => $paymentBatches, 'jobCalls' => $jobCalls, 'reservedJobIds' => $reservedJobIds, 'currentRole' => $_SESSION['user']['role'] ?? 'ADMIN', 'selectedJobId' => $jobCalls[0]['jobId'] ?? '', 'auditLogs' => $auditLogs];
 }
 
 function normalizedCostCategory(array $item, array $fixTariffs): string
@@ -616,6 +647,18 @@ function replaceAppState(array $state): void
             . '. Apply the payment voucher migrations before saving.'
         );
     }
+    $paymentBatchColumns = tableColumns($pdo, 'payment_batches');
+    $requiredPaymentBatchColumns = ['id', 'batch_number', 'branch_name', 'branch_id', 'created_by_user_id', 'currency', 'vendor_partner_id', 'vendor_name', 'paid_to', 'bank_name', 'account_number', 'paid_from_bank_account_id', 'source_bank_name', 'source_account_name', 'source_account_number', 'payment_date', 'paid_at', 'paid_by', 'accounting_signer_name', 'bank_transfer_reference', 'payment_proof_name', 'payment_proof_data_url', 'total_amount', 'allocations', 'created_at'];
+    $missingPaymentBatchColumns = $paymentBatchColumns === null
+        ? $requiredPaymentBatchColumns
+        : array_values(array_diff($requiredPaymentBatchColumns, $paymentBatchColumns));
+    if ($missingPaymentBatchColumns) {
+        throw new DatabaseSchemaException(
+            'Database schema mismatch: payment_batches is missing required columns: '
+            . implode(', ', $missingPaymentBatchColumns)
+            . '. Apply database/migrations/20261124_add_payment_batches.sql before saving Payment Batches.'
+        );
+    }
     $userColumns = tableColumns($pdo, 'users');
     if ($userColumns === null || !in_array('branch_id', $userColumns, true)) {
         throw new DatabaseSchemaException('Database schema mismatch: users is missing branch_id. Apply database/migrations/20261024_add_branch_master.sql.');
@@ -636,7 +679,7 @@ function replaceAppState(array $state): void
     try {
         $existingUsers = indexBy($pdo->query('SELECT id, password_hash, status, failed_login_attempts, locked_at FROM users')->fetchAll(), 'id');
         // Preserve root records so cascading foreign keys cannot erase durable job documents.
-        foreach (['audit_logs', 'payment_voucher_items', 'payment_vouchers', 'principal_receipts', 'principal_invoices', 'closing_records', 'ar_items', 'ap_items', 'fda_items', 'fda_records', 'statements_of_fact', 'operational_data', 'manager_approvals', 'crew_members', 'crew_change_plans', 'quotation_items', 'quotations', 'inquiries', 'zones', 'fix_tariffs', 'expenses_items', 'vendor_partners', 'cash_balance_adjustments', 'bank_accounts'] as $table) {
+        foreach (['audit_logs', 'payment_batches', 'payment_voucher_items', 'payment_vouchers', 'principal_receipts', 'principal_invoices', 'closing_records', 'ar_items', 'ap_items', 'fda_items', 'fda_records', 'statements_of_fact', 'operational_data', 'manager_approvals', 'crew_members', 'crew_change_plans', 'quotation_items', 'quotations', 'inquiries', 'zones', 'fix_tariffs', 'expenses_items', 'vendor_partners', 'cash_balance_adjustments', 'bank_accounts'] as $table) {
             if (tableColumns($pdo, $table) === null) continue;
             $pdo->exec("DELETE FROM `{$table}`");
         }
@@ -783,6 +826,35 @@ function replaceAppState(array $state): void
             foreach (($voucher['items'] ?? []) as $index => $item) {
                 insertRow($pdo, 'payment_voucher_items', ['id' => $item['id'], 'voucher_id' => $voucher['id'], 'line_no' => $index + 1, 'job_number' => $item['jobNumber'] ?? '', 'document_type' => $item['documentType'] ?? null, 'document_number' => $item['documentNumber'] ?? null, 'customer_name' => $item['customerName'] ?? '', 'item_service' => $item['itemService'] ?? '', 'category' => $item['category'] ?? '', 'tariff_type' => $item['tariffType'] ?? 'FIXED', 'price' => $item['price'] ?? $item['amount'] ?? 0, 'quantity' => $item['quantity'] ?? 1, 'unit' => $item['unit'] ?? null, 'remarks' => $item['remarks'] ?? null, 'coa_id' => !empty($item['coaId']) ? $item['coaId'] : null, 'amount' => $item['amount'] ?? 0, 'vat_applied' => !empty($item['vatApplied']) ? 1 : 0, 'vat_amount' => $item['vatAmount'] ?? 0, 'total' => $item['total'] ?? 0, 'pph23_applied' => !empty($item['pph23Applied']) ? 1 : 0, 'pph_rate' => $item['pphRate'] ?? 0, 'pph23_amount' => $item['pph23Amount'] ?? 0, 'paid_amount' => $item['paidAmount'] ?? 0]);
             }
+        }
+        foreach (($state['paymentBatches'] ?? []) as $batch) {
+            insertRow($pdo, 'payment_batches', [
+                'id' => $batch['id'],
+                'batch_number' => $batch['batchNumber'],
+                'branch_name' => trim((string) ($batch['branchName'] ?? '')),
+                'branch_id' => $batch['branchId'] ?? branchIdFromValue($batch['branchName'] ?? null),
+                'created_by_user_id' => !empty($batch['createdByUserId']) ? $batch['createdByUserId'] : null,
+                'currency' => $batch['currency'],
+                'vendor_partner_id' => !empty($batch['vendorPartnerId']) ? $batch['vendorPartnerId'] : null,
+                'vendor_name' => $batch['vendorName'],
+                'paid_to' => $batch['paidTo'],
+                'bank_name' => $batch['bankName'],
+                'account_number' => $batch['accountNumber'],
+                'paid_from_bank_account_id' => $batch['paidFromBankAccountId'],
+                'source_bank_name' => $batch['sourceBankName'],
+                'source_account_name' => $batch['sourceAccountName'],
+                'source_account_number' => $batch['sourceAccountNumber'],
+                'payment_date' => sqlDate($batch['paymentDate'] ?? null, true) ?? date('Y-m-d'),
+                'paid_at' => sqlDate($batch['paidAt'] ?? null) ?? date('Y-m-d H:i:s'),
+                'paid_by' => $batch['paidBy'],
+                'accounting_signer_name' => $batch['accountingSignerName'],
+                'bank_transfer_reference' => $batch['bankTransferReference'] ?? '',
+                'payment_proof_name' => $batch['paymentProofName'] ?? '',
+                'payment_proof_data_url' => $batch['paymentProofDataUrl'] ?? null,
+                'total_amount' => $batch['totalAmount'],
+                'allocations' => json_encode($batch['allocations'] ?? [], JSON_THROW_ON_ERROR),
+                'created_at' => sqlDate($batch['createdAt'] ?? null) ?? date('Y-m-d H:i:s'),
+            ]);
         }
         foreach (($state['jobCalls'] ?? []) as $job) {
             upsertRow($pdo, 'vessel_calls', ['job_id' => $job['jobId'], 'vessel_id' => $job['vesselId'], 'port_id' => $job['portId'], 'customer_id' => $job['customerId'], 'currency' => $job['currency'], 'exchange_rate_usd_to_idr' => $job['exchangeRateUSDToIDR'] ?? 15800, 'eta' => sqlDate($job['eta'] ?? null), 'etd' => sqlDate($job['etd'] ?? null), 'purpose_of_call' => $job['purposeOfCall'], 'current_stage' => $job['currentStage'], 'status' => $job['status'], 'voided_at' => sqlDate($job['voidedAt'] ?? null), 'voided_by_name' => $job['voidedBy'] ?? null, 'void_reason' => $job['voidReason'] ?? null, 'created_at' => sqlDate($job['createdAt'] ?? null) ?? date('Y-m-d H:i:s'), 'updated_at' => sqlDate($job['updatedAt'] ?? null) ?? date('Y-m-d H:i:s')], 'job_id');
