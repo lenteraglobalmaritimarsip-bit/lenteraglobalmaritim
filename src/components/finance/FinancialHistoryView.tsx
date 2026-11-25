@@ -143,7 +143,7 @@ export const FinancialHistoryView: React.FC<FinancialHistoryViewProps> = ({ paym
   const handleDownload = async () => {
     const workbook = new ExcelJS.Workbook();
     const summary = workbook.addWorksheet('Laporan Keuangan');
-    summary.addRow(['No', 'Voucher Number', 'Request Number', 'Payment Batch', 'Date Request', 'Date Paid', 'Bank Remittance', 'Rekening Remittance', 'Info JOB', 'Vendor Name', 'Paid To', 'Bank Tujuan', 'A/C Tujuan', 'Request By', 'Amount', 'PPN (VAT)', 'Total', 'Potongan PPh', 'Paid Amount', 'Approv By']);
+    summary.addRow(['No', 'Voucher Number', 'Request Number', 'Referensi Batch / PV', 'Date Request', 'Date Paid', 'Bank Remittance', 'Rekening Remittance', 'Info JOB', 'Vendor Name', 'Paid To', 'Bank Tujuan', 'A/C Tujuan', 'Request By', 'Amount', 'PPN (VAT)', 'Total', 'Potongan PPh', 'Paid Amount', 'Approv By']);
     rows.forEach(({ voucher, sums }, index) => {
       const remittanceAccount = voucher.paidFromBankAccountId
         ? bankAccountsById.get(voucher.paidFromBankAccountId)
@@ -314,7 +314,7 @@ export const FinancialHistoryView: React.FC<FinancialHistoryViewProps> = ({ paym
               <th className={th}>No</th>
               <th className={th}>Voucher Number</th>
               <th className={th}>Request Number</th>
-              <th className={th}>Payment Batch</th>
+              <th className={th}>Referensi Batch / PV</th>
               <th className={th}>Date Request</th>
               <th className={th}>Date Paid</th>
               <th className={th}>Bank Remittance</th>

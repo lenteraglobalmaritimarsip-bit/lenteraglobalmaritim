@@ -63,7 +63,12 @@ const toIncomeTransaction = (entry: AccountsReceivableEntry): DailyTransaction =
   reference: entry.invoiceNo || entry.jobId || entry.id,
   party: entry.subjectData === 'PRINCIPAL' ? entry.principalName || 'Principal' : 'Operasional',
   job: [entry.vesselName, entry.jobId].filter(Boolean).join(' / ') || '-',
-  remark: entry.remark || '',
+  remark: [
+    entry.remark || '',
+    (entry.bankCharge || 0) > 0
+      ? `Bank Charge ${new Intl.NumberFormat('en-US', { maximumFractionDigits: entry.bankChargeCurrency === 'USD' ? 2 : 0 }).format(entry.bankCharge)} ${entry.bankChargeCurrency || 'IDR'}`
+      : '',
+  ].filter(Boolean).join(' · '),
   idrAmount: Number(entry.idrAmount) || 0,
   usdAmount: Number(entry.usdAmount) || 0,
   exchangeRate: Number(entry.exchangeRateUSDToIDR) || 0,
@@ -81,17 +86,22 @@ const toExpenseTransaction = (voucher: PaymentVoucher): DailyTransaction => ({
   exchangeRate: Number(voucher.exchangeRateUSDToIDR) || 0,
 });
 
-const toBatchExpenseTransaction = (batch: PaymentBatch): DailyTransaction => ({
-  id: batch.id,
-  direction: 'OUT',
-  reference: batch.batchNumber,
-  party: batch.paidTo || batch.vendorName || '-',
-  job: [...new Set(batch.allocations.flatMap((allocation) => allocation.jobNumbers))].join(', ') || '-',
-  remark: batch.bankTransferReference ? `Transfer ${batch.bankTransferReference}` : `Payment Batch ${batch.batchNumber}`,
-  idrAmount: batch.currency === 'IDR' ? batch.totalAmount : 0,
-  usdAmount: batch.currency === 'USD' ? batch.totalAmount : 0,
-  exchangeRate: 0,
-});
+const toBatchExpenseTransaction = (batch: PaymentBatch): DailyTransaction => {
+  const pvReference = batch.batchNumber.startsWith('PV')
+    ? batch.batchNumber
+    : batch.allocations.find((allocation) => allocation.voucherNumber.startsWith('PV'))?.voucherNumber || batch.batchNumber;
+  return {
+    id: batch.id,
+    direction: 'OUT',
+    reference: pvReference,
+    party: batch.paidTo || batch.vendorName || '-',
+    job: [...new Set(batch.allocations.flatMap((allocation) => allocation.jobNumbers))].join(', ') || '-',
+    remark: `${batch.bankTransferReference ? `Transfer ${batch.bankTransferReference}` : `Payment Batch ${pvReference}`}${(batch.bankCharge || 0) > 0 ? ` · Bank Charge ${batch.bankCharge} ${batch.currency}` : ''}`,
+    idrAmount: batch.currency === 'IDR' ? batch.totalAmount + (batch.bankCharge || 0) : 0,
+    usdAmount: batch.currency === 'USD' ? batch.totalAmount + (batch.bankCharge || 0) : 0,
+    exchangeRate: 0,
+  };
+};
 
 const formatNumber = (amount: number, currency: Currency) => new Intl.NumberFormat(
   'en-US',
@@ -152,7 +162,7 @@ export const CashBalanceView: React.FC<CashBalanceViewProps> = ({ bankAccounts, 
       const expense = expenseVouchers.reduce((sum, voucher) => {
         const amount = paymentTotal(voucher);
         return sum + ((voucher.currency || 'IDR') === currency ? amount : 0);
-      }, 0) + batchExpenses.reduce((sum, batch) => sum + (batch.currency === currency ? batch.totalAmount : 0), 0);
+      }, 0) + batchExpenses.reduce((sum, batch) => sum + (batch.currency === currency ? batch.totalAmount + (batch.bankCharge || 0) : 0), 0);
       let opening: number | null = null;
 
       if (openingBalance && date >= OPENING_BALANCE_EFFECTIVE_DATE) {
@@ -173,7 +183,7 @@ export const CashBalanceView: React.FC<CashBalanceViewProps> = ({ bankAccounts, 
             && batch.currency === currency
             && transactionDate(batch.paidAt) >= OPENING_BALANCE_EFFECTIVE_DATE
             && transactionDate(batch.paidAt) < date)
-          .reduce((sum, batch) => sum + batch.totalAmount, 0);
+          .reduce((sum, batch) => sum + batch.totalAmount + (batch.bankCharge || 0), 0);
         const effectiveAdjustments = cashBalanceAdjustments.filter((adjustment) =>
           adjustment.bankAccountId === account.id
           && adjustment.currency === currency

@@ -365,10 +365,19 @@ function validatePaymentBatches(array $newState, array $oldState, array $actor):
     }
     $alreadyBatched = [];
     $usedBatchNumbers = [];
+    $usedVoucherNumbers = [];
     foreach ($oldBatches as $batch) {
         $usedBatchNumbers[(string) ($batch['batchNumber'] ?? '')] = true;
         foreach ($batch['allocations'] ?? [] as $allocation) {
             $alreadyBatched[(string) ($allocation['voucherId'] ?? '')] = true;
+        }
+    }
+    foreach (array_merge($oldState['paymentVouchers'] ?? [], $newState['paymentVouchers'] ?? []) as $voucher) {
+        $voucherNumber = trim((string) ($voucher['voucherNumber'] ?? ''));
+        if ($voucherNumber !== '') $usedVoucherNumbers[$voucherNumber] = true;
+        foreach (is_array($voucher['paymentHistory'] ?? null) ? $voucher['paymentHistory'] : [] as $payment) {
+            $paymentNumber = trim((string) ($payment['voucherNumber'] ?? ''));
+            if ($paymentNumber !== '') $usedVoucherNumbers[$paymentNumber] = true;
         }
     }
     $newBatchVoucherIds = [];
@@ -376,15 +385,22 @@ function validatePaymentBatches(array $newState, array $oldState, array $actor):
     foreach ($newState['paymentBatches'] ?? [] as $batch) {
         $id = trim((string) ($batch['id'] ?? ''));
         $batchNumber = trim((string) ($batch['batchNumber'] ?? ''));
-        if ($id === '' || $batchNumber === '') return 'Payment Batch tidak memiliki ID atau nomor batch yang valid.';
+        if ($id === '' || $batchNumber === '') return 'Payment Batch tidak memiliki ID atau referensi yang valid.';
         if (isset($seenBatchIds[$id])) return 'ID Payment Batch tidak boleh digunakan lebih dari satu kali.';
         $seenBatchIds[$id] = true;
         if (isset($oldBatches[$id])) {
-            if (json_encode($oldBatches[$id]) !== json_encode($batch)) return 'Payment Batch yang sudah tersimpan tidak dapat diubah atau dihapus.';
+            $storedBatch = $oldBatches[$id];
+            $incomingBatch = $batch;
+            if ((float) ($storedBatch['bankCharge'] ?? 0) === 0.0 && (float) ($incomingBatch['bankCharge'] ?? 0) === 0.0) {
+                unset($storedBatch['bankCharge'], $incomingBatch['bankCharge']);
+            }
+            if (json_encode($storedBatch) !== json_encode($incomingBatch)) return 'Payment Batch yang sudah tersimpan tidak dapat diubah atau dihapus.';
             continue;
         }
         if (($actor['role'] ?? '') !== 'FINANCE') return 'Hanya Finance yang dapat membuat Payment Batch.';
-        if (isset($usedBatchNumbers[$batchNumber])) return 'Nomor Payment Batch tidak boleh digunakan lebih dari satu kali.';
+        if (isset($usedBatchNumbers[$batchNumber])) return 'Referensi Payment Batch tidak boleh digunakan lebih dari satu kali.';
+        if (!preg_match('/^PV[A-Z0-9]+-\d+-\d{4}$/', $batchNumber)) return 'Payment Batch harus menggunakan satu nomor PV yang valid.';
+        if (isset($usedVoucherNumbers[$batchNumber])) return 'Nomor PV sudah digunakan pada transaksi lain.';
         $usedBatchNumbers[$batchNumber] = true;
         $branchName = trim((string) ($batch['branchName'] ?? ''));
         $branchId = branchIdKey((string) ($batch['branchId'] ?? ''));
@@ -397,6 +413,10 @@ function validatePaymentBatches(array $newState, array $oldState, array $actor):
             return 'Payment Batch harus mencatat Finance aktif dan branch rekening sumber.';
         }
         if (!in_array(($batch['currency'] ?? ''), ['IDR', 'USD'], true)) return 'Mata uang Payment Batch tidak valid.';
+        $bankCharge = $batch['bankCharge'] ?? 0;
+        if (!is_numeric($bankCharge) || !is_finite((float) $bankCharge) || (float) $bankCharge < 0) {
+            return 'Bank Charge Payment Batch harus berupa angka nol atau lebih.';
+        }
         $accountId = trim((string) ($batch['paidFromBankAccountId'] ?? ''));
         $account = $accounts[$accountId] ?? null;
         if ($account === null || ($account['currency'] ?? '') !== $batch['currency']) {
@@ -429,7 +449,7 @@ function validatePaymentBatches(array $newState, array $oldState, array $actor):
         }
         if (strlen((string) ($batch['bankTransferReference'] ?? '')) > 150) return 'Referensi transfer maksimal 150 karakter.';
         $allocations = $batch['allocations'] ?? null;
-        if (!is_array($allocations) || count($allocations) < 2) return 'Payment Batch harus memuat sedikitnya dua voucher.';
+        if (!is_array($allocations) || count($allocations) < 1) return 'Payment Batch harus memuat sedikitnya satu voucher.';
         $paymentDate = (string) ($batch['paymentDate'] ?? '');
         $dateParts = explode('-', $paymentDate);
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $paymentDate)
@@ -454,6 +474,9 @@ function validatePaymentBatches(array $newState, array $oldState, array $actor):
             if ($oldVoucher === null || $voucher === null || ($oldVoucher['status'] ?? '') !== 'APPROVED'
                 || ($voucher['status'] ?? '') !== 'PAID') {
                 return 'Payment Batch hanya dapat membayar voucher yang disetujui dan belum dibayar.';
+            }
+            if (trim((string) ($oldVoucher['voucherNumber'] ?? '')) !== trim((string) ($voucher['voucherNumber'] ?? ''))) {
+                return 'Nomor PV dialokasikan satu kali untuk Payment Batch, bukan per voucher.';
             }
             if (($allocation['requestNumber'] ?? '') !== ($oldVoucher['requestNumber'] ?? '')
                 || ($allocation['branchName'] ?? '') !== ($oldVoucher['branchName'] ?? '')
@@ -502,6 +525,9 @@ function validatePaymentBatches(array $newState, array $oldState, array $actor):
             $payment = is_array($history) && $history ? $history[array_key_last($history)] : null;
             if (($voucher['paidBy'] ?? '') !== ($actor['name'] ?? '')
                 || ($voucher['paidFromBankAccountId'] ?? '') !== $accountId
+                || ($voucher['paymentBatchId'] ?? '') !== $id
+                || ($voucher['paymentBatchNumber'] ?? '') !== $batchNumber
+                || ($voucher['bankTransferReference'] ?? '') !== ($batch['bankTransferReference'] ?? '')
                 || ($voucher['accountingSignerName'] ?? '') !== $signerName
                 || ($voucher['paidAt'] ?? '') !== ($batch['paidAt'] ?? '')
                 || substr((string) ($voucher['paidAt'] ?? ''), 0, 10) !== (string) $batch['paymentDate']
@@ -1813,7 +1839,7 @@ try {
                     'entity' => 'PAYMENT_BATCH',
                     'entityId' => (string) ($batch['id'] ?? ''),
                     'description' => 'Finance membayar ' . count($batch['allocations'] ?? [])
-                        . ' voucher melalui Payment Batch ' . (string) ($batch['batchNumber'] ?? ''),
+                        . ' voucher melalui Payment Batch mulai PV ' . (string) ($batch['batchNumber'] ?? ''),
                 ]);
             }
         }

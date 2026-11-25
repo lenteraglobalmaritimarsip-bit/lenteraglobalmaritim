@@ -483,6 +483,7 @@ export async function createAccountsReceivableEntry(entry: {
   remark: string;
   idrAmount: number;
   usdAmount: number;
+  bankCharge: number;
   exchangeRateUSDToIDR: number;
   attachmentName: string;
   attachmentDataUrl: string;

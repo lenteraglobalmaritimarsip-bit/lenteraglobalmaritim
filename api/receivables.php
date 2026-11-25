@@ -70,9 +70,13 @@ try {
                 ? 'ar.exchange_rate_usd_to_idr'
                 : "CASE WHEN ar.invoice_type = 'FPDA' THEN COALESCE(NULLIF(pd.exchange_rate, 0), vc.exchange_rate_usd_to_idr, 0) "
                     . 'ELSE COALESCE(f.exchange_rate_usd_to_idr, vc.exchange_rate_usd_to_idr, 0) END';
+            $bankChargeSelect = in_array('bank_charge', $historyColumns, true) ? 'ar.bank_charge' : '0';
+            $bankChargeCurrencySelect = in_array('bank_charge_currency', $historyColumns, true) ? 'ar.bank_charge_currency' : "'IDR'";
             $sql = 'SELECT ar.id, ar.job_id, ar.invoice_type, ar.payment_type, ar.invoice_no, ar.income_date, ar.principal_name, ar.vessel_name, '
                 . $exchangeRateSelect . ' AS exchange_rate_usd_to_idr, '
-                . 'ar.remark, ar.bank_name, ar.idr_amount, ar.usd_amount, ar.created_by_name, ar.created_at '
+                . 'ar.remark, ar.bank_name, ar.idr_amount, ar.usd_amount, '
+                . $bankChargeSelect . ' AS bank_charge, ' . $bankChargeCurrencySelect . ' AS bank_charge_currency, '
+                . 'ar.created_by_name, ar.created_at '
                 . 'FROM accounts_receivable_entries ar '
                 . 'INNER JOIN inquiries i ON i.job_id = ar.job_id '
                 . 'LEFT JOIN vessel_calls vc ON vc.job_id = ar.job_id '
@@ -101,6 +105,8 @@ try {
                 'bankName' => $row['bank_name'],
                 'idrAmount' => (float) $row['idr_amount'],
                 'usdAmount' => (float) $row['usd_amount'],
+                'bankCharge' => (float) $row['bank_charge'],
+                'bankChargeCurrency' => $row['bank_charge_currency'] === 'USD' ? 'USD' : 'IDR',
                 'exchangeRateUSDToIDR' => (float) $row['exchange_rate_usd_to_idr'],
                 'createdBy' => $row['created_by_name'],
                 'createdAt' => $row['created_at'],
@@ -173,11 +179,14 @@ try {
                 ? 'ar.exchange_rate_usd_to_idr'
                 : "CASE WHEN ar.invoice_type = 'FPDA' THEN COALESCE(NULLIF(pd.exchange_rate, 0), vc.exchange_rate_usd_to_idr, 0) "
                     . 'ELSE COALESCE(f.exchange_rate_usd_to_idr, vc.exchange_rate_usd_to_idr, 0) END';
+            $bankChargeSelect = in_array('bank_charge', $historyColumns, true) ? 'ar.bank_charge' : '0';
+            $bankChargeCurrencySelect = in_array('bank_charge_currency', $historyColumns, true) ? 'ar.bank_charge_currency' : "'IDR'";
             $branchCondition = $branchId !== '' ? 'WHERE COALESCE(ar.branch_id, ba.branch_id) = :branch_id ' : '';
             $historyQuery = $pdo->prepare(
                 'SELECT ar.id, ' . $receiptNumberSelect . ' AS receipt_number, ' . $journalNumberSelect . ' AS journal_number, COALESCE(NULLIF(ar.branch_name, \'\'), ba.branch_name, \'\') AS branch_name, COALESCE(ar.branch_id, ba.branch_id) AS branch_id, ar.subject_data, ar.job_id, ar.invoice_type, ar.invoice_no, ar.income_date, ar.principal_name, ar.vessel_name, '
                 . 'ar.payment_type, ar.pph23_amount_idr, ' . $coaSelect . ' AS coa_id, ' . $journalLinesSelect . ' AS journal_lines, ar.remark, ar.bank_account_id, ar.bank_name, ar.account_name, ar.account_number, '
-                . 'ar.idr_amount, ar.usd_amount, ' . $exchangeRateSelect . ' AS exchange_rate_usd_to_idr, '
+                . 'ar.idr_amount, ar.usd_amount, ' . $bankChargeSelect . ' AS bank_charge, '
+                . $bankChargeCurrencySelect . ' AS bank_charge_currency, ' . $exchangeRateSelect . ' AS exchange_rate_usd_to_idr, '
                 . 'ar.attachment_name, ar.created_by_name, ar.created_at '
                 . 'FROM accounts_receivable_entries ar '
                 . 'LEFT JOIN bank_accounts ba ON ba.id = ar.bank_account_id '
@@ -215,6 +224,8 @@ try {
                 'accountNumber' => $row['account_number'],
                 'idrAmount' => (float) $row['idr_amount'],
                 'usdAmount' => (float) $row['usd_amount'],
+                'bankCharge' => (float) $row['bank_charge'],
+                'bankChargeCurrency' => $row['bank_charge_currency'] === 'USD' ? 'USD' : 'IDR',
                 'exchangeRateUSDToIDR' => (float) $row['exchange_rate_usd_to_idr'],
                 'attachmentName' => $row['attachment_name'],
                 'createdBy' => $row['created_by_name'],
@@ -305,6 +316,7 @@ try {
     $remark = trim((string) ($body['remark'] ?? ''));
     $idrAmount = $body['idrAmount'] ?? 0;
     $usdAmount = $body['usdAmount'] ?? 0;
+    $bankCharge = $body['bankCharge'] ?? 0;
     $attachmentName = trim((string) ($body['attachmentName'] ?? ''));
     $attachmentDataUrl = (string) ($body['attachmentDataUrl'] ?? '');
 
@@ -336,13 +348,14 @@ try {
         || (!$isValidImage && !$isValidPdf)) {
         jsonResponse(['error' => 'Bukti kas harus berupa JPG, PNG, atau PDF maksimal 1 MB'], 400);
     }
-    foreach ([$idrAmount, $usdAmount] as $amount) {
+    foreach ([$idrAmount, $usdAmount, $bankCharge] as $amount) {
         if (!is_numeric($amount) || !is_finite((float) $amount) || (float) $amount < 0) {
-            jsonResponse(['error' => 'Nominal Amount harus berupa angka nol atau lebih'], 400);
+            jsonResponse(['error' => 'Amount dan Bank Charge harus berupa angka nol atau lebih'], 400);
         }
     }
     $idrAmount = round((float) $idrAmount, 2);
     $usdAmount = round((float) $usdAmount, 2);
+    $bankCharge = round((float) $bankCharge, 2);
     if ($idrAmount <= 0 && $usdAmount <= 0) jsonResponse(['error' => 'Isi IDR Amount atau USD Amount'], 400);
     $exchangeRate = $body['exchangeRateUSDToIDR'] ?? 0;
     if ($subjectData === 'OPERATIONAL' && $usdAmount > 0 && (!is_numeric($exchangeRate) || !is_finite((float) $exchangeRate) || (float) $exchangeRate <= 0)) {
@@ -393,13 +406,17 @@ try {
         $invoiceNo = null;
     }
 
-    $bankQuery = $pdo->prepare('SELECT bank_name, account_name, account_number, branch_name, branch_id FROM bank_accounts WHERE id = :id LIMIT 1');
+    $bankQuery = $pdo->prepare('SELECT bank_name, account_name, account_number, branch_name, branch_id, currency FROM bank_accounts WHERE id = :id LIMIT 1');
     $bankQuery->execute(['id' => $bankAccountId]);
     $bank = $bankQuery->fetch();
     if (!$bank) jsonResponse(['error' => 'Akun bank tujuan tidak ditemukan'], 409);
     if (trim((string) $bank['branch_id']) !== $branchId) {
         jsonResponse(['error' => 'Rekening bank hanya dapat digunakan oleh branch pemiliknya'], 403);
     }
+    if (!in_array('bank_charge', $financeColumns, true) || !in_array('bank_charge_currency', $financeColumns, true)) {
+        jsonResponse(['error' => 'Jalankan database/migrations/20261124_add_receivable_bank_charge.sql sebelum mencatat penerimaan'], 503);
+    }
+    $bankChargeCurrency = ($bank['currency'] ?? 'IDR') === 'USD' ? 'USD' : 'IDR';
     $insertValues = [
         'id' => 'AR-' . bin2hex(random_bytes(16)),
         'branch_name' => $branchName,
@@ -420,6 +437,8 @@ try {
         'account_number' => $bank['account_number'],
         'idr_amount' => $idrAmount,
         'usd_amount' => $usdAmount,
+        'bank_charge' => $bankCharge,
+        'bank_charge_currency' => $bankChargeCurrency,
         'attachment_name' => basename($attachmentName),
         'attachment_data_url' => $attachmentDataUrl,
         'created_by_user_id' => $user['id'] ?? null,

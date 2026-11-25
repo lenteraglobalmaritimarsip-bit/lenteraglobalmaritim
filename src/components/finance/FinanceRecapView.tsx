@@ -142,7 +142,10 @@ const toIncomeRow = (entry: AccountsReceivableEntry): IncomeRow => {
     accountName: entry.accountName || '-',
     accountNumber: entry.accountNumber || '-',
     bankSource: '',
-    remark: entry.remark || '',
+    remark: [
+      entry.remark || '',
+      (entry.bankCharge || 0) > 0 ? `Bank Charge ${entry.bankCharge} ${entry.bankChargeCurrency || 'IDR'}` : '',
+    ].filter(Boolean).join(' · '),
     pph23: Number(entry.pph23AmountIDR) || 0,
     idr,
     usd,
@@ -211,8 +214,8 @@ const toExpenseRow = (
   return {
     id: voucher.id,
     date: String(voucher.paidAt).slice(0, 10),
-    arApNumber: voucher.voucherNumber || '-',
-    voucherNo: voucher.voucherNumber || '-',
+    arApNumber: voucher.voucherNumber || voucher.paymentBatchNumber || '-',
+    voucherNo: voucher.voucherNumber || voucher.paymentBatchNumber || '-',
     requestNo: voucher.requestNumber,
     vendor: voucher.vendorName || '-',
     jobInfo: voucher.jobInfo === 'JOB_VESSEL' ? 'JOB Vessel' : 'Operasional',

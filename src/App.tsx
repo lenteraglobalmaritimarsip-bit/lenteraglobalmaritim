@@ -749,7 +749,11 @@ export default function App() {
             )}
 
             {currentRole === 'FDA' && activeTab === 'FDA_PAYMENT_HISTORY' && (
-              <VoucherHistoryView paymentVouchers={currentUserPaymentVouchers} />
+              <VoucherHistoryView
+                paymentVouchers={currentUserPaymentVouchers}
+                jobCalls={roleVisibleJobCalls}
+                showVesselColumn
+              />
             )}
 
             {currentRole === 'MANAGER_OPS' && activeTab === 'MANAGER_VOUCHER_APPROVAL' && (

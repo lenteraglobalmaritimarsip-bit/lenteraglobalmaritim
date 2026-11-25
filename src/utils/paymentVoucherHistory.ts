@@ -23,17 +23,29 @@ const currentPaymentRecord = (voucher: PaymentVoucher): PaymentVoucherPaymentRec
     paymentTotalAmount: voucher.paymentTotalAmount,
     paymentProofDataUrl: voucher.paymentProofDataUrl,
     paymentJournalLines: voucher.paymentJournalLines,
+    paymentBatchId: voucher.paymentBatchId,
+    paymentBatchNumber: voucher.paymentBatchNumber,
+    bankTransferReference: voucher.bankTransferReference,
   };
 };
 
 export const getPaymentVoucherPaymentEvents = (voucher: PaymentVoucher): PaymentVoucherPaymentEvent[] => {
-  const history = (voucher.paymentHistory || []).map((payment, index) => ({
+  const history = (voucher.paymentHistory || []).map((payment, index) => {
+    const isLatestBatch = Boolean(payment.paymentBatchId && payment.paymentBatchId === voucher.paymentBatchId);
+    const paymentBatchNumber = payment.paymentBatchNumber || (isLatestBatch ? voucher.paymentBatchNumber : '');
+    return {
       ...voucher,
       ...payment,
+      paymentBatchNumber: paymentBatchNumber?.startsWith('PV')
+        ? paymentBatchNumber
+        : isLatestBatch && voucher.paymentBatchNumber?.startsWith('PV')
+          ? voucher.paymentBatchNumber
+          : paymentBatchNumber,
       id: `${voucher.id}:payment:${index}`,
       status: 'PAID' as const,
       paymentEventKey: `${voucher.id}:payment:${index}`,
-    }));
+    };
+  });
   const currentPayment = currentPaymentRecord(voucher);
   if (!currentPayment) return history;
   const currentPaidAt = Date.parse(currentPayment.paidAt);

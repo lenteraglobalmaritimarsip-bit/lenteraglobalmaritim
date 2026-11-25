@@ -260,10 +260,15 @@ function loadAppState(): array
             'paymentProofName' => $row['payment_proof_name'] ?? '',
             'paymentProofDataUrl' => $row['payment_proof_data_url'] ?? '',
             'totalAmount' => (float) $row['total_amount'],
+            'bankCharge' => (float) ($row['bank_charge'] ?? 0),
             'allocations' => $allocations,
             'createdAt' => appDateTime($row['created_at']) ?? '',
         ];
     }, tableRows('payment_batches'));
+    $paymentBatchesById = [];
+    foreach ($paymentBatches as $batch) {
+        $paymentBatchesById[(string) $batch['id']] = $batch;
+    }
     $voucherItems = [];
     foreach (tableRows('payment_voucher_items') as $row) {
         $voucherItems[$row['voucher_id']][] = [
@@ -277,7 +282,7 @@ function loadAppState(): array
             'pph23Amount' => (float) $row['pph23_amount'], 'paidAmount' => (float) $row['paid_amount'],
         ];
     }
-    $paymentVouchers = array_map(static function (array $row) use ($voucherItems): array {
+    $paymentVouchers = array_map(static function (array $row) use ($voucherItems, $paymentBatchesById): array {
         $items = $voucherItems[$row['id']] ?? [];
         usort($items, static fn (array $a, array $b): int => $a['line'] <=> $b['line']);
         $paymentHistory = json_decode((string) ($row['payment_history'] ?? ''), true);
@@ -288,9 +293,25 @@ function loadAppState(): array
             unset($payment['correctionReason']);
             return $payment;
         }, $paymentHistory);
+        $latestPayment = $paymentHistory ? $paymentHistory[array_key_last($paymentHistory)] : [];
+        $paymentBatchId = (string) ($latestPayment['paymentBatchId'] ?? '');
+        $paymentBatchNumber = (string) ($latestPayment['paymentBatchNumber'] ?? '');
+        $paymentBatch = $paymentBatchesById[$paymentBatchId] ?? null;
+        if (substr($paymentBatchNumber, 0, 2) !== 'PV' && is_array($paymentBatch)) {
+            foreach ($paymentBatch['allocations'] as $allocation) {
+                $allocationVoucherNumber = (string) ($allocation['voucherNumber'] ?? '');
+                if (substr($allocationVoucherNumber, 0, 2) === 'PV') {
+                    $paymentBatchNumber = $allocationVoucherNumber;
+                    break;
+                }
+            }
+        }
         return [
             'id' => $row['id'], 'branchName' => branchCodeFromId($row['branch_id'] ?? null, $row['branch_name'] ?? ''), 'branchId' => branchDisplayId($row['branch_id'] ?? null) ?? branchIdFromValue($row['branch_name'] ?? ''), 'voucherNumber' => $row['voucher_number'] ?: null, 'journalNumber' => $row['journal_number'] ?? '', 'requestNumber' => $row['request_number'], 'requestDate' => $row['request_date'], 'currency' => $row['currency'] ?? 'IDR', 'exchangeRateUSDToIDR' => (float) ($row['exchange_rate_usd_to_idr'] ?? 0), 'exchangeRateDate' => $row['exchange_rate_date'] ?? '', 'requestedPaymentDate' => $row['requested_payment_date'] ?? $row['request_date'], 'jobInfo' => $row['job_info'],
             'paidFromBankAccountId' => $row['paid_from_bank_account_id'] ?? '',
+            'paymentBatchId' => $paymentBatchId,
+            'paymentBatchNumber' => $paymentBatchNumber,
+            'bankTransferReference' => $latestPayment['bankTransferReference'] ?? '',
             'requestBy' => $row['request_by'], 'requestByUserId' => $row['request_by_user_id'] ?? null, 'vendorPartnerId' => $row['vendor_partner_id'] ?? '', 'vendorName' => $row['vendor_name'],
             'paidTo' => $row['paid_to'] ?? '', 'bankName' => $row['bank_name'] ?? '', 'accountNumber' => $row['account_number'] ?? '',
             'items' => array_map(static function (array $item): array { unset($item['line']); return $item; }, $items),
@@ -352,8 +373,12 @@ function loadAppState(): array
     $arByJob = rowsByJob('ar_items');
     $receiptsByJob = rowsByJob('principal_receipts');
     $financeReceivablesByJob = [];
+    $financeReceivableColumns = tableColumns(db(), 'accounts_receivable_entries') ?? [];
+    $bankChargeSelect = in_array('bank_charge', $financeReceivableColumns, true) ? 'bank_charge' : '0 AS bank_charge';
+    $bankChargeCurrencySelect = in_array('bank_charge_currency', $financeReceivableColumns, true) ? 'bank_charge_currency' : "'IDR' AS bank_charge_currency";
     $financeReceivableRows = db()->query(
-        "SELECT id, job_id, invoice_type, invoice_no, payment_type, income_date, remark, bank_name, idr_amount, usd_amount, exchange_rate_usd_to_idr "
+        "SELECT id, job_id, invoice_type, invoice_no, payment_type, income_date, remark, bank_name, idr_amount, usd_amount, exchange_rate_usd_to_idr, "
+        . $bankChargeSelect . ', ' . $bankChargeCurrencySelect . ' '
         . "FROM accounts_receivable_entries WHERE subject_data = 'PRINCIPAL' AND job_id IS NOT NULL"
     )->fetchAll();
     foreach ($financeReceivableRows as $financeReceivable) {
@@ -408,33 +433,40 @@ function loadAppState(): array
         $principalReceiptIds = array_fill_keys(array_column($principalReceipts, 'id'), true);
         foreach ($financeReceivablesByJob[$jobId] ?? [] as $financeReceivable) {
             $paymentType = $financeReceivable['payment_type'];
+            $bankCharge = (float) ($financeReceivable['bank_charge'] ?? 0);
+            $bankChargeCurrency = ($financeReceivable['bank_charge_currency'] ?? 'IDR') === 'USD' ? 'USD' : 'IDR';
             foreach (['IDR' => (float) $financeReceivable['idr_amount'], 'USD' => (float) $financeReceivable['usd_amount']] as $currency => $amount) {
+                $appliedBankCharge = $currency === $bankChargeCurrency ? $bankCharge : 0.0;
+                $settlementAmount = $amount + $appliedBankCharge;
                 $receiptId = 'FIN-AR-' . $financeReceivable['id'] . '-' . $currency;
                 $alreadyRecorded = false;
                 foreach ($principalReceipts as $existingReceipt) {
                     if (($existingReceipt['paymentType'] ?? '') === $paymentType
                         && ($existingReceipt['receivedDate'] ?? '') === (string) $financeReceivable['income_date']
                         && ($existingReceipt['currency'] ?? '') === $currency
-                        && abs((float) ($existingReceipt['amount'] ?? 0) - $amount) < 0.005) {
+                        && abs((float) ($existingReceipt['amount'] ?? 0) - $settlementAmount) < 0.005) {
                         $alreadyRecorded = true;
                         break;
                     }
                 }
-                if ($amount <= 0 || $alreadyRecorded || isset($principalReceiptIds[$receiptId])) continue;
+                if ($settlementAmount <= 0 || $alreadyRecorded || isset($principalReceiptIds[$receiptId])) continue;
                 $principalReceiptIds[$receiptId] = true;
                 $principalReceipts[] = [
                     'id' => $receiptId,
                     'jobId' => $jobId,
                     'receivedDate' => (string) $financeReceivable['income_date'],
-                    'amount' => $amount,
+                    'amount' => $settlementAmount,
                     'currency' => $currency,
+                    'bankCharge' => $appliedBankCharge,
+                    'bankChargeCurrency' => $bankChargeCurrency,
                     'exchangeRateUSDToIDR' => (float) ($financeReceivable['exchange_rate_usd_to_idr'] ?? 0),
                     'paymentType' => $paymentType,
                     'invoiceType' => $financeReceivable['invoice_type'],
                     'invoiceNo' => $financeReceivable['invoice_no'],
                     'receivedBankName' => $financeReceivable['bank_name'],
                     'receivedRemark' => $financeReceivable['remark'],
-                    'bankRemark' => trim((string) $financeReceivable['remark']) . ' | ' . $financeReceivable['bank_name'],
+                    'bankRemark' => trim((string) $financeReceivable['remark']) . ' | ' . $financeReceivable['bank_name']
+                        . ($appliedBankCharge > 0 ? ' | Bank Charge ' . $appliedBankCharge . ' ' . $bankChargeCurrency : ''),
                     'attachmentName' => null,
                     'attachmentDataUrl' => null,
                 ];
@@ -648,7 +680,7 @@ function replaceAppState(array $state): void
         );
     }
     $paymentBatchColumns = tableColumns($pdo, 'payment_batches');
-    $requiredPaymentBatchColumns = ['id', 'batch_number', 'branch_name', 'branch_id', 'created_by_user_id', 'currency', 'vendor_partner_id', 'vendor_name', 'paid_to', 'bank_name', 'account_number', 'paid_from_bank_account_id', 'source_bank_name', 'source_account_name', 'source_account_number', 'payment_date', 'paid_at', 'paid_by', 'accounting_signer_name', 'bank_transfer_reference', 'payment_proof_name', 'payment_proof_data_url', 'total_amount', 'allocations', 'created_at'];
+    $requiredPaymentBatchColumns = ['id', 'batch_number', 'branch_name', 'branch_id', 'created_by_user_id', 'currency', 'vendor_partner_id', 'vendor_name', 'paid_to', 'bank_name', 'account_number', 'paid_from_bank_account_id', 'source_bank_name', 'source_account_name', 'source_account_number', 'payment_date', 'paid_at', 'paid_by', 'accounting_signer_name', 'bank_transfer_reference', 'payment_proof_name', 'payment_proof_data_url', 'total_amount', 'bank_charge', 'allocations', 'created_at'];
     $missingPaymentBatchColumns = $paymentBatchColumns === null
         ? $requiredPaymentBatchColumns
         : array_values(array_diff($requiredPaymentBatchColumns, $paymentBatchColumns));
@@ -656,7 +688,7 @@ function replaceAppState(array $state): void
         throw new DatabaseSchemaException(
             'Database schema mismatch: payment_batches is missing required columns: '
             . implode(', ', $missingPaymentBatchColumns)
-            . '. Apply database/migrations/20261124_add_payment_batches.sql before saving Payment Batches.'
+            . '. Apply database/migrations/20261124_add_payment_batches.sql and database/migrations/20261124_add_payment_batch_bank_charge.sql before saving Payment Batches.'
         );
     }
     $userColumns = tableColumns($pdo, 'users');
@@ -852,6 +884,7 @@ function replaceAppState(array $state): void
                 'payment_proof_name' => $batch['paymentProofName'] ?? '',
                 'payment_proof_data_url' => $batch['paymentProofDataUrl'] ?? null,
                 'total_amount' => $batch['totalAmount'],
+                'bank_charge' => round((float) ($batch['bankCharge'] ?? 0), 2),
                 'allocations' => json_encode($batch['allocations'] ?? [], JSON_THROW_ON_ERROR),
                 'created_at' => sqlDate($batch['createdAt'] ?? null) ?? date('Y-m-d H:i:s'),
             ]);

@@ -191,6 +191,8 @@ export interface AccountingSourceDetails {
   pph23AmountIDR?: number;
   idrAmount?: number;
   usdAmount?: number;
+  bankCharge?: number;
+  bankChargeCurrency?: Currency;
   exchangeRateUSDToIDR?: number;
   remark?: string;
 }
@@ -441,6 +443,7 @@ export interface PaymentBatch {
   paymentProofName?: string;
   paymentProofDataUrl?: string;
   totalAmount: number;
+  bankCharge: number;
   allocations: PaymentBatchAllocation[];
   createdAt: string;
 }
@@ -612,6 +615,8 @@ export interface PrincipalReceipt {
   receivedDate: string;
   amount: number;
   currency: Currency;
+  bankCharge?: number;
+  bankChargeCurrency?: Currency;
   exchangeRateUSDToIDR?: number;
   refundAmount?: number;
   refundExchangeRateUSDToIDR?: number;
@@ -675,6 +680,8 @@ export interface AccountsReceivableEntry {
   accountNumber: string;
   idrAmount: number;
   usdAmount: number;
+  bankCharge?: number;
+  bankChargeCurrency?: Currency;
   exchangeRateUSDToIDR: number;
   attachmentName: string;
   createdBy: string;
@@ -694,6 +701,8 @@ export interface FdaReceivableEntry {
   bankName: string;
   idrAmount: number;
   usdAmount: number;
+  bankCharge?: number;
+  bankChargeCurrency?: Currency;
   exchangeRateUSDToIDR: number;
   createdBy: string;
   createdAt: string;

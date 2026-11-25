@@ -43,7 +43,7 @@ interface FinanceHistoryRow {
 const monthNames = Array.from({ length: 12 }, (_, index) =>
   new Intl.DateTimeFormat('id-ID', { month: 'long' }).format(new Date(2000, index, 1)));
 const headers = [
-  'Tanggal', 'Branch', 'No Voucher', 'Jenis', 'No Request', 'Pihak', 'Job Number', 'No FDA',
+  'Tanggal', 'Branch', 'No Voucher / PV Batch', 'Jenis', 'No Request', 'Pihak', 'Job Number', 'No FDA',
   'Item Service', 'Deskripsi', 'Bank Tujuan', 'Rekening Tujuan', 'Bank Remitten', 'Rekening Remitten',
   'Currency', 'Amount', 'VAT', 'PPh 23', 'Ket PPH23', 'Total Dibayar', 'Kurs USD/IDR', 'Total IDR Ekuivalen', 'Dibayar Oleh',
 ];
@@ -264,7 +264,7 @@ export const AccountingFinanceHistory: React.FC<AccountingFinanceHistoryProps> =
         id,
         date,
         transactionType: 'Pengeluaran',
-        voucherNo: voucher.voucherNumber || '-',
+        voucherNo: voucher.voucherNumber || voucher.paymentBatchNumber || '-',
         requestNo: voucher.requestNumber || '-',
         branchName: branchNameFor(voucherBranch, voucher.branchName),
         party: voucher.vendorName || '-',

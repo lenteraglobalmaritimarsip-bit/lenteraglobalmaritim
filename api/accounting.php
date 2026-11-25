@@ -79,6 +79,23 @@ function accountingSources(PDO $pdo): array
         . "WHERE pv.status <> 'REJECTED' AND (pv.status = 'PAID' OR pv.payment_history IS NOT NULL) "
         . 'ORDER BY pv.paid_at, pv.request_date, pv.request_number'
     )->fetchAll();
+    $paymentBatchReferences = [];
+    if (tableColumns($pdo, 'payment_batches') !== null) {
+        foreach ($pdo->query('SELECT id, batch_number, allocations FROM payment_batches')->fetchAll() as $batch) {
+            $reference = (string) ($batch['batch_number'] ?? '');
+            if (substr($reference, 0, 2) !== 'PV') {
+                $allocations = json_decode((string) ($batch['allocations'] ?? ''), true);
+                foreach (is_array($allocations) ? $allocations : [] as $allocation) {
+                    $allocationVoucherNumber = is_array($allocation) ? (string) ($allocation['voucherNumber'] ?? '') : '';
+                    if (substr($allocationVoucherNumber, 0, 2) === 'PV') {
+                        $reference = $allocationVoucherNumber;
+                        break;
+                    }
+                }
+            }
+            $paymentBatchReferences[(string) $batch['id']] = $reference;
+        }
+    }
     $bankCoaById = [];
     foreach ($pdo->query('SELECT id, coa_id FROM bank_accounts')->fetchAll() as $bankAccount) {
         $bankCoaById[(string) $bankAccount['id']] = (string) ($bankAccount['coa_id'] ?? '');
@@ -115,6 +132,10 @@ function accountingSources(PDO $pdo): array
                 + (float) ($payment['paymentOtherExpenses'] ?? 0)
             ));
             $paymentBankAccountId = (string) (($payment['paidFromBankAccountId'] ?? '') ?: ($voucher['paid_from_bank_account_id'] ?? ''));
+            $paymentBatchNumber = (string) ($payment['paymentBatchNumber'] ?? '');
+            if (substr($paymentBatchNumber, 0, 2) !== 'PV') {
+                $paymentBatchNumber = $paymentBatchReferences[(string) ($payment['paymentBatchId'] ?? '')] ?? $paymentBatchNumber;
+            }
             $sourceKey = (string) $voucher['id'] . ':payment:' . (string) $index;
             $sources[] = [
                 'sourceType' => 'PAYABLE',
@@ -123,7 +144,7 @@ function accountingSources(PDO $pdo): array
                 'branchId' => (string) ($voucher['branch_id'] ?? ''),
                 'branchName' => (string) ($voucher['branch_name'] ?? ''),
                 'date' => substr((string) $payment['paidAt'], 0, 10),
-                'arApNumber' => (string) ($payment['voucherNumber'] ?? $voucher['voucher_number'] ?? ''),
+                'arApNumber' => (string) (($payment['voucherNumber'] ?? '') ?: ($paymentBatchNumber ?: ($voucher['voucher_number'] ?? ''))),
                 'referenceNo' => (string) $voucher['request_number'],
                 'requestNo' => (string) $voucher['request_number'],
                 'counterparty' => (string) ($voucher['vendor_name'] ?? ''),
@@ -169,9 +190,13 @@ function accountingSources(PDO $pdo): array
         }
     }
 
+    $receivableColumns = tableColumns($pdo, 'accounts_receivable_entries') ?? [];
+    $bankChargeSelect = in_array('bank_charge', $receivableColumns, true) ? 'ar.bank_charge' : '0';
+    $bankChargeCurrencySelect = in_array('bank_charge_currency', $receivableColumns, true) ? 'ar.bank_charge_currency' : "'IDR'";
     $receivables = $pdo->query(
         'SELECT ar.id, ar.receipt_number, ar.branch_name, ar.branch_id, ar.income_date, ar.subject_data, ar.job_id, ar.payment_type, ar.invoice_type, ar.invoice_no, '
         . 'ar.principal_name, ar.vessel_name, ar.pph23_amount_idr, ar.remark, ar.bank_name, ar.account_name, ar.account_number, ar.idr_amount, ar.usd_amount, '
+        . $bankChargeSelect . ' AS bank_charge, ' . $bankChargeCurrencySelect . ' AS bank_charge_currency, '
         . 'ar.exchange_rate_usd_to_idr, ba.coa_id AS bank_coa_id FROM accounts_receivable_entries ar '
         . 'LEFT JOIN bank_accounts ba ON ba.id = ar.bank_account_id ORDER BY ar.income_date, ar.created_at, ar.id'
     )->fetchAll();
@@ -212,6 +237,8 @@ function accountingSources(PDO $pdo): array
                 'pph23AmountIDR' => (float) ($entry['pph23_amount_idr'] ?? 0),
                 'idrAmount' => (float) $entry['idr_amount'],
                 'usdAmount' => (float) $entry['usd_amount'],
+                'bankCharge' => (float) ($entry['bank_charge'] ?? 0),
+                'bankChargeCurrency' => ($entry['bank_charge_currency'] ?? 'IDR') === 'USD' ? 'USD' : 'IDR',
                 'exchangeRateUSDToIDR' => $rate,
                 'remark' => (string) ($entry['remark'] ?? ''),
                 'beneficiaryBankName' => (string) ($entry['bank_name'] ?? ''),

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Download, Printer, Search } from 'lucide-react';
 import ExcelJS from 'exceljs';
-import { PaymentVoucher } from '../../types';
+import { JobCall, PaymentVoucher } from '../../types';
 import { formatDateDisplay } from '../../utils/date';
 import { getPaymentVoucherPphLabel, getPaymentVoucherPphRate } from '../../utils/paymentVoucherTax';
 import { DateInput } from '../shared/DateInput';
@@ -9,6 +9,8 @@ import { printHtmlDocument } from '../../utils/printHtmlInFrame';
 
 interface VoucherHistoryViewProps {
   paymentVouchers: PaymentVoucher[];
+  jobCalls?: JobCall[];
+  showVesselColumn?: boolean;
 }
 
 type StatusFilter = 'ALL' | 'PROCESS' | 'APPROVED' | 'REJECTED';
@@ -32,7 +34,11 @@ const badges = {
 
 const escapeHtml = (value: unknown) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export const VoucherHistoryView: React.FC<VoucherHistoryViewProps> = ({ paymentVouchers }) => {
+export const VoucherHistoryView: React.FC<VoucherHistoryViewProps> = ({
+  paymentVouchers,
+  jobCalls = [],
+  showVesselColumn = false,
+}) => {
   const [filter, setFilter] = useState<StatusFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -40,6 +46,16 @@ export const VoucherHistoryView: React.FC<VoucherHistoryViewProps> = ({ paymentV
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const invalidDateRange = Boolean(startDate && endDate && startDate > endDate);
+  const jobsById = useMemo(
+    () => new Map(jobCalls.map((job): [string, JobCall] => [job.jobId, job])),
+    [jobCalls],
+  );
+  const getVoucherVesselName = (voucher: PaymentVoucher) => [...new Set(
+    (voucher.items || [])
+      .map((item) => jobsById.get(item.jobNumber.trim())?.vesselName || (voucher.jobInfo === 'JOB_VESSEL' ? item.customerName : ''))
+      .map((vesselName) => vesselName.trim())
+      .filter(Boolean),
+  )].join(', ') || '-';
 
   const counts = useMemo(() => ({
     PROCESS: paymentVouchers.filter((v) => statusGroup(v) === 'PROCESS').length,
@@ -75,10 +91,14 @@ export const VoucherHistoryView: React.FC<VoucherHistoryViewProps> = ({ paymentV
   const handleDownload = async () => {
     const workbook = new ExcelJS.Workbook();
     const summary = workbook.addWorksheet('History Request');
-    summary.addRow(['No', 'Request Number', 'Request Date', 'Info JOB', 'JOB Number', 'Vendor', 'Paid To', 'A/c Number Vendor', 'Request By', 'Paid Amount', 'Status']);
+    summary.addRow([
+      'No', 'Request Number', ...(showVesselColumn ? ['Vessel'] : []), 'Request Date', 'Info JOB', 'JOB Number',
+      'Vendor', 'Paid To', 'A/c Number Vendor', 'Request By', 'Paid Amount', 'Status',
+    ]);
     vouchers.forEach((voucher, index) => summary.addRow([
       index + 1,
       voucher.requestNumber,
+      ...(showVesselColumn ? [getVoucherVesselName(voucher)] : []),
       String(voucher.requestDate || '').slice(0, 10),
       voucher.jobInfo === 'JOB_VESSEL' ? 'JOB Vessel' : 'Operasional',
       [...new Set((voucher.items || []).map((item) => item.jobNumber.trim()).filter(Boolean))].join(', ') || '-',
@@ -99,7 +119,7 @@ export const VoucherHistoryView: React.FC<VoucherHistoryViewProps> = ({ paymentV
       worksheet.getRow(1).font = { bold: true };
       worksheet.columns.forEach((column) => { column.width = 18; });
     });
-    [10].forEach((column) => { summary.getColumn(column).numFmt = '#,##0.00'; });
+    summary.getColumn(showVesselColumn ? 11 : 10).numFmt = '#,##0.00';
     [5, 6, 7, 9, 10].forEach((column) => { details.getColumn(column).numFmt = '#,##0.00'; });
     const buffer = await workbook.xlsx.writeBuffer();
     const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
@@ -111,10 +131,12 @@ export const VoucherHistoryView: React.FC<VoucherHistoryViewProps> = ({ paymentV
   };
 
   const handlePrint = () => {
-    const summaryRows = vouchers.map((voucher) => `<tr><td>${escapeHtml(voucher.requestNumber)}</td><td>${escapeHtml(formatDate(voucher.requestDate))}</td><td>${voucher.jobInfo === 'JOB_VESSEL' ? 'JOB Vessel' : 'Operasional'}</td><td>${escapeHtml([...new Set((voucher.items || []).map((item) => item.jobNumber.trim()).filter(Boolean))].join(', ') || '-')}</td><td>${escapeHtml(voucher.vendorName)}</td><td>${escapeHtml(voucher.paidTo)}</td><td>${escapeHtml(voucher.accountNumber || '-')}</td><td>${escapeHtml(voucher.requestBy)}</td><td>${escapeHtml(money(voucher.totalPaidAmount))}</td><td>${escapeHtml(badges[statusGroup(voucher)].label)}</td></tr>`).join('');
+    const vesselHeader = showVesselColumn ? '<th>Vessel</th>' : '';
+    const summaryColumnCount = showVesselColumn ? 11 : 10;
+    const summaryRows = vouchers.map((voucher) => `<tr><td>${escapeHtml(voucher.requestNumber)}</td>${showVesselColumn ? `<td>${escapeHtml(getVoucherVesselName(voucher))}</td>` : ''}<td>${escapeHtml(formatDate(voucher.requestDate))}</td><td>${voucher.jobInfo === 'JOB_VESSEL' ? 'JOB Vessel' : 'Operasional'}</td><td>${escapeHtml([...new Set((voucher.items || []).map((item) => item.jobNumber.trim()).filter(Boolean))].join(', ') || '-')}</td><td>${escapeHtml(voucher.vendorName)}</td><td>${escapeHtml(voucher.paidTo)}</td><td>${escapeHtml(voucher.accountNumber || '-')}</td><td>${escapeHtml(voucher.requestBy)}</td><td>${escapeHtml(money(voucher.totalPaidAmount))}</td><td>${escapeHtml(badges[statusGroup(voucher)].label)}</td></tr>`).join('');
     const detailRows = vouchers.flatMap((voucher) => (voucher.items || []).map((item) => `<tr><td>${escapeHtml(voucher.requestNumber)}</td><td>${escapeHtml(item.jobNumber)}</td><td>${escapeHtml(item.customerName)}</td><td>${escapeHtml(item.itemService)}</td><td>${escapeHtml(money(item.amount))}</td><td>${escapeHtml(money(item.vatAmount))}</td><td>${escapeHtml(money(item.total))}</td><td>${escapeHtml(getPaymentVoucherPphRate(item) ? getPaymentVoucherPphLabel(getPaymentVoucherPphRate(item)) : 'Tidak ada')}</td><td>${escapeHtml(money(item.pph23Amount))}</td><td>${escapeHtml(money(item.paidAmount))}</td></tr>`)).join('');
     const range = `${startDate || 'Awal'} - ${endDate || 'Akhir'}`;
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>History Request Payment</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#1f2937;margin:0}h1{font-size:18px;margin:0 0 4px}h2{font-size:12px;margin:18px 0 6px}p{font-size:10px;color:#64748b;margin:0 0 12px}table{width:100%;border-collapse:collapse;font-size:8px}th{background:#eef3f9;text-align:left;padding:5px;border:1px solid #d5deea}td{padding:5px;border:1px solid #dfe6ef;vertical-align:top;overflow-wrap:anywhere}tr:nth-child(even){background:#fafcff}@media print{thead{display:table-header-group}tr{break-inside:avoid}}</style></head><body><h1>History Request Payment</h1><p>Periode Request Date: ${escapeHtml(range)} · ${vouchers.length} voucher</p><table><thead><tr><th>Request Number</th><th>Request Date</th><th>Info JOB</th><th>JOB Number</th><th>Vendor</th><th>Paid To</th><th>A/c Number Vendor</th><th>Request By</th><th>Paid Amount</th><th>Status</th></tr></thead><tbody>${summaryRows || '<tr><td colspan="10">Tidak ada data pada periode ini.</td></tr>'}</tbody></table><h2>Detail Item</h2><table><thead><tr><th>Request Number</th><th>JOB Number</th><th>Customer / Vessel</th><th>Item Service</th><th>Amount</th><th>VAT</th><th>Total</th><th>Tarif PPh</th><th>Potongan PPh</th><th>Paid Amount</th></tr></thead><tbody>${detailRows || '<tr><td colspan="10">Tidak ada rincian item.</td></tr>'}</tbody></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}</script></body></html>`;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>History Request Payment</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#1f2937;margin:0}h1{font-size:18px;margin:0 0 4px}h2{font-size:12px;margin:18px 0 6px}p{font-size:10px;color:#64748b;margin:0 0 12px}table{width:100%;border-collapse:collapse;font-size:8px}th{background:#eef3f9;text-align:left;padding:5px;border:1px solid #d5deea}td{padding:5px;border:1px solid #dfe6ef;vertical-align:top;overflow-wrap:anywhere}tr:nth-child(even){background:#fafcff}@media print{thead{display:table-header-group}tr{break-inside:avoid}}</style></head><body><h1>History Request Payment</h1><p>Periode Request Date: ${escapeHtml(range)} · ${vouchers.length} voucher</p><table><thead><tr><th>Request Number</th>${vesselHeader}<th>Request Date</th><th>Info JOB</th><th>JOB Number</th><th>Vendor</th><th>Paid To</th><th>A/c Number Vendor</th><th>Request By</th><th>Paid Amount</th><th>Status</th></tr></thead><tbody>${summaryRows || `<tr><td colspan="${summaryColumnCount}">Tidak ada data pada periode ini.</td></tr>`}</tbody></table><h2>Detail Item</h2><table><thead><tr><th>Request Number</th><th>JOB Number</th><th>Customer / Vessel</th><th>Item Service</th><th>Amount</th><th>VAT</th><th>Total</th><th>Tarif PPh</th><th>Potongan PPh</th><th>Paid Amount</th></tr></thead><tbody>${detailRows || '<tr><td colspan="10">Tidak ada rincian item.</td></tr>'}</tbody></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}</script></body></html>`;
     printHtmlDocument(html, 'History Request Payment');
   };
 
@@ -173,12 +195,13 @@ export const VoucherHistoryView: React.FC<VoucherHistoryViewProps> = ({ paymentV
       </div>
 
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <table className="w-full min-w-[1160px] text-left text-xs">
+        <table className={`w-full ${showVesselColumn ? 'min-w-[1280px]' : 'min-w-[1160px]'} text-left text-xs`}>
           <thead className="border-b border-slate-200 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500">
             <tr>
               <th className="w-10 p-3" />
               <th className="p-3">No</th>
               <th className="p-3">Request Number</th>
+              {showVesselColumn && <th className="p-3">Vessel</th>}
               <th className="p-3">Request Date</th>
               <th className="p-3">Info JOB / JOB Number</th>
               <th className="p-3">Vendor / Paid To</th>
@@ -190,7 +213,7 @@ export const VoucherHistoryView: React.FC<VoucherHistoryViewProps> = ({ paymentV
           </thead>
           <tbody className="divide-y divide-slate-100">
             {vouchers.length === 0 && (
-              <tr><td colSpan={10} className="p-10 text-center text-slate-400">Belum ada pengajuan voucher.</td></tr>
+              <tr><td colSpan={showVesselColumn ? 11 : 10} className="p-10 text-center text-slate-400">Belum ada pengajuan voucher.</td></tr>
             )}
             {paginatedVouchers.map((voucher, index) => {
               const group = statusGroup(voucher);
@@ -202,6 +225,7 @@ export const VoucherHistoryView: React.FC<VoucherHistoryViewProps> = ({ paymentV
                     <td className="p-3 text-slate-500">{expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</td>
                     <td className="p-3 font-mono text-slate-500">{(currentPage - 1) * pageSize + index + 1}</td>
                     <td className="p-3 font-mono font-bold text-slate-900">{voucher.requestNumber}</td>
+                    {showVesselColumn && <td className="p-3 text-slate-700">{getVoucherVesselName(voucher)}</td>}
                     <td className="p-3 text-slate-700">{formatDate(voucher.requestDate)}</td>
                     <td className="p-3 text-slate-700">
                       <div>{voucher.jobInfo === 'JOB_VESSEL' ? 'JOB Vessel' : 'Operasional'}</div>
@@ -224,7 +248,7 @@ export const VoucherHistoryView: React.FC<VoucherHistoryViewProps> = ({ paymentV
                   {expanded && (
                     <tr className="bg-slate-50/60">
                       <td />
-                      <td colSpan={9} className="p-3">
+                      <td colSpan={showVesselColumn ? 10 : 9} className="p-3">
                         <div className="mb-2 text-[11px] text-slate-600">
                           Bank: <b>{voucher.bankName || '-'}</b> · A/c: <b className="font-mono">{voucher.accountNumber || '-'}</b>
                           {voucher.reviewedBy && <> · Direview oleh: <b>{voucher.reviewedBy}</b></>}

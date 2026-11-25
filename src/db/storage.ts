@@ -980,38 +980,26 @@ class DatabaseService {
     const date = new Date(`${paymentDate}T00:00:00`);
     const valid = Number.isNaN(date.getTime()) ? new Date() : date;
     const suffix = `${String(valid.getMonth() + 1).padStart(2, '0')}${String(valid.getFullYear()).slice(-2)}`;
-    const yearSuffix = suffix.slice(-2);
     const branchCode = branchCodeFor(branch, this.state.branches);
-    const maxSequence = (this.state.paymentVouchers || []).reduce((max, voucher) => {
-      const usedNumbers = [
+    const usedNumbers = [
+      ...(this.state.paymentVouchers || []).flatMap((voucher) => [
         voucher.voucherNumber || '',
         ...(voucher.paymentHistory || []).map((payment) => payment.voucherNumber),
-      ];
-      return usedNumbers.reduce((voucherMax, number) => {
-        const match = /^PV([A-Z0-9]+)-(\d+)-(\d{2})(\d{2})$/.exec(number)
-          || /^PVJKT-(\d+)-(\d{2})(\d{2})$/.exec(number);
-        if (!match) return voucherMax;
-        const legacyJkt = match.length === 4;
-        const matchesBranch = legacyJkt ? branchCode === 'JKT' : match[1] === branchCode;
-        const sequence = legacyJkt ? match[1] : match[2];
-        const numberYear = legacyJkt ? match[3] : match[4];
-        return matchesBranch && numberYear === yearSuffix ? Math.max(voucherMax, Number(sequence)) : voucherMax;
-      }, max);
+      ]),
+      ...(this.state.paymentBatches || []).flatMap((batch) => [
+        batch.batchNumber,
+        ...(batch.allocations || []).map((allocation) => allocation.voucherNumber),
+      ]),
+    ];
+    const maxSequence = usedNumbers.reduce((max, number) => {
+      const match = /^PV([A-Z0-9]+)-(\d+)-(\d{2})(\d{2})$/.exec(number);
+      if (!match) return max;
+      const numberMonthYear = `${match[3]}${match[4]}`;
+      return match[1] === branchCode && numberMonthYear === suffix
+        ? Math.max(max, Number(match[2]))
+        : max;
     }, 0);
     return `PV${branchCode}-${String(maxSequence + 1).padStart(4, '0')}-${suffix}`;
-  }
-
-  public getNextPaymentBatchNumber(paymentDate: string, branch = this.getActorBranch()): string {
-    const date = new Date(`${paymentDate}T00:00:00`);
-    const valid = Number.isNaN(date.getTime()) ? new Date() : date;
-    const suffix = `${String(valid.getMonth() + 1).padStart(2, '0')}${String(valid.getFullYear()).slice(-2)}`;
-    const branchCode = branchCodeFor(branch, this.state.branches);
-    const pattern = new RegExp(`^PB${branchCode}-(\\d+)-(\\d{4})$`);
-    const maxSequence = (this.state.paymentBatches || []).reduce((max, batch) => {
-      const match = pattern.exec(batch.batchNumber);
-      return match && match[2] === suffix ? Math.max(max, Number(match[1])) : max;
-    }, 0);
-    return `PB${branchCode}-${String(maxSequence + 1).padStart(4, '0')}-${suffix}`;
   }
 
   public async createPaymentBatch(input: {
@@ -1019,6 +1007,7 @@ class DatabaseService {
     paymentDate: string;
     paidFromBankAccountId: string;
     accountingSignerName: string;
+    bankCharge: number;
     bankTransferReference?: string;
     paymentProofName?: string;
     paymentProofDataUrl?: string;
@@ -1036,7 +1025,7 @@ class DatabaseService {
       throw new Error('Tanggal pembayaran tidak valid.');
     }
     const voucherIds = [...new Set(input.voucherIds.map((id) => id.trim()).filter(Boolean))];
-    if (voucherIds.length < 2) throw new Error('Pilih sedikitnya dua voucher untuk membuat Payment Batch.');
+    if (voucherIds.length < 1) throw new Error('Pilih sedikitnya satu voucher untuk membuat Payment Batch.');
     if (input.bankTransferReference && input.bankTransferReference.trim().length > 150) {
       throw new Error('Referensi transfer maksimal 150 karakter.');
     }
@@ -1092,10 +1081,12 @@ class DatabaseService {
     );
     if (!accountingSigner) throw new Error('Pilih pejabat Direktur aktif pada field Mengetahui Pembukuan.');
 
+    const bankCharge = Math.round(Number(input.bankCharge) * 100) / 100;
+    if (!Number.isFinite(bankCharge) || bankCharge < 0) throw new Error('Bank Charge harus berupa angka nol atau lebih.');
     const totalAmount = Math.round(vouchers.reduce((sum, voucher) => sum + Number(voucher.totalPaidAmount || 0), 0) * 100) / 100;
     if (totalAmount <= 0) throw new Error('Total pembayaran harus lebih besar dari nol.');
-    const id = `PB-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    const batchNumber = this.getNextPaymentBatchNumber(paymentDate, branchName);
+    const id = `PAYMENT-BATCH-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const batchNumber = this.getNextFinanceVoucherNumber(paymentDate, first.branchName || branchName);
     const paidAt = `${paymentDate}T12:00:00Z`;
     const previousVouchers = this.state.paymentVouchers;
     const previousBatches = this.state.paymentBatches || [];
@@ -1106,8 +1097,7 @@ class DatabaseService {
     try {
       for (const voucher of vouchers) {
         this.state.paymentVouchers = updatedVouchers;
-        const voucherNumber = voucher.voucherNumber
-          || this.getNextFinanceVoucherNumber(paymentDate, voucher.branchName || branchName);
+        const voucherNumber = voucher.voucherNumber || '';
         const amount = Math.round(Number(voucher.totalPaidAmount || 0) * 100) / 100;
         const paymentRecord: PaymentVoucherPaymentRecord = {
           voucherNumber,
@@ -1121,19 +1111,22 @@ class DatabaseService {
           paidFromBankAccountId: bankAccount.id,
           bankName: voucher.bankName,
           accountNumber: voucher.accountNumber,
-          paymentDescription: `Payment Batch ${batchNumber}`,
+          paymentDescription: `Payment Batch starting PV ${batchNumber}`,
           paymentTotalAmount: amount,
         };
         const updatedVoucher: PaymentVoucher = {
           ...voucher,
           voucherNumber,
           status: 'PAID',
+          paymentBatchId: id,
+          paymentBatchNumber: batchNumber,
+          bankTransferReference: input.bankTransferReference?.trim() || '',
           paidBy: this.actor.name,
           accountingSignerName: accountingSigner.name,
           paidAt,
           paymentSurcharge: 0,
           paymentOtherExpenses: 0,
-          paymentDescription: `Payment Batch ${batchNumber}`,
+          paymentDescription: `Payment Batch starting PV ${batchNumber}`,
           paymentTotalAmount: amount,
           paidFromBankAccountId: bankAccount.id,
           paymentHistory: [...(voucher.paymentHistory || []), paymentRecord],
@@ -1177,6 +1170,7 @@ class DatabaseService {
       paymentProofName: input.paymentProofName || '',
       paymentProofDataUrl: input.paymentProofDataUrl || '',
       totalAmount,
+      bankCharge,
       allocations,
       createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     };
@@ -1185,7 +1179,7 @@ class DatabaseService {
     this.audit(
       'PAY',
       'PAYMENT_BATCH',
-      `Paid ${allocations.length} payment vouchers through Payment Batch ${batchNumber}`,
+      `Paid ${allocations.length} payment vouchers through Payment Batch starting PV ${batchNumber}`,
       id,
     );
     await this.persistPaymentBatchMutation(previousVouchers, previousBatches, previousAuditLogs);

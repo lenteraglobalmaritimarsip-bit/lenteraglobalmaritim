@@ -47,6 +47,7 @@ interface ReceivableFormDraft {
   remark: string;
   idrAmount: string;
   usdAmount: string;
+  bankCharge?: string;
   usdIdrRateInput: string;
 }
 
@@ -69,6 +70,7 @@ export const AccountsReceivableView: React.FC<AccountsReceivableViewProps> = ({ 
   const [remark, setRemark] = useState('');
   const [idrAmount, setIdrAmount] = useState('0');
   const [usdAmount, setUsdAmount] = useState('0');
+  const [bankCharge, setBankCharge] = useState('0');
   const [latestUsdIdrRate, setLatestUsdIdrRate] = useState<number | null>(null);
   const [usdIdrRateInput, setUsdIdrRateInput] = useState('');
   const [rateUpdatedAt, setRateUpdatedAt] = useState('');
@@ -126,6 +128,7 @@ export const AccountsReceivableView: React.FC<AccountsReceivableViewProps> = ({ 
               setRemark(draft.remark || '');
               setIdrAmount(draft.idrAmount || '0');
               setUsdAmount(draft.usdAmount || '0');
+              setBankCharge(draft.bankCharge || '0');
               setUsdIdrRateInput(draft.usdIdrRateInput || '');
               setMessage('Draft receivable dimuat. Lampirkan kembali foto bukti kas sebelum posting.');
             }
@@ -186,7 +189,7 @@ export const AccountsReceivableView: React.FC<AccountsReceivableViewProps> = ({ 
   const handleDownloadHistory = async () => {
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet('History Receivable');
-    worksheet.addRow(['No', 'No. Penerimaan', 'Date Income', 'Subject Data', 'Principal', 'Vessel', 'Invoice Type', 'Invoice No', 'Remark', 'Bank', 'A/C Name', 'A/C Number', 'IDR Amount', 'USD Amount', 'Photo Bukti Kas', 'Created By']);
+    worksheet.addRow(['No', 'No. Penerimaan', 'Date Income', 'Subject Data', 'Principal', 'Vessel', 'Invoice Type', 'Invoice No', 'Remark', 'Bank', 'A/C Name', 'A/C Number', 'IDR Amount', 'USD Amount', 'Bank Charge', 'Photo Bukti Kas', 'Created By']);
     filteredEntries.forEach((entry, index) => worksheet.addRow([
       index + 1, entry.receiptNumber || '-', entry.incomeDate, entry.subjectData === 'OPERATIONAL' ? 'Operasional' : 'Principal',
       entry.subjectData === 'OPERATIONAL' ? '-' : entry.principalName || '-',
@@ -194,7 +197,9 @@ export const AccountsReceivableView: React.FC<AccountsReceivableViewProps> = ({ 
       entry.subjectData === 'OPERATIONAL' ? '-' : entry.invoiceType || '-',
       entry.subjectData === 'OPERATIONAL' ? '-' : entry.invoiceNo || '-',
       entry.remark, entry.bankName, entry.accountName, entry.accountNumber,
-      entry.idrAmount, entry.usdAmount, entry.attachmentName, entry.createdBy,
+      entry.idrAmount, entry.usdAmount,
+      entry.bankCharge ? formatAmount(entry.bankCharge, entry.bankChargeCurrency || 'IDR') : '-',
+      entry.attachmentName, entry.createdBy,
     ]));
     worksheet.getRow(1).font = { bold: true };
     [9, 15].forEach((column) => { worksheet.getColumn(column).width = 32; });
@@ -216,7 +221,10 @@ export const AccountsReceivableView: React.FC<AccountsReceivableViewProps> = ({ 
     const rows = filteredEntries.map((entry) => {
       const principalEntry = entry.subjectData === 'PRINCIPAL';
       const invoice = principalEntry ? `${entry.invoiceType || ''} · ${entry.invoiceNo || '-'}` : '-';
-      return `<tr><td>${escapeHtml(formatDateDisplay(entry.incomeDate))}</td><td>${principalEntry ? 'Principal' : 'Operasional'}</td><td>${escapeHtml(principalEntry ? entry.principalName || '-' : '-')}</td><td>${escapeHtml(principalEntry ? entry.vesselName || '-' : '-')}</td><td>${escapeHtml(invoice)}</td><td>${escapeHtml(entry.remark)}</td><td>${escapeHtml(entry.bankName)}</td><td>${escapeHtml(`${entry.accountName} · ${entry.accountNumber}`)}</td><td class="amount">${escapeHtml(formatPrintAmount(entry.idrAmount))}</td><td class="amount">${escapeHtml(formatPrintAmount(entry.usdAmount))}</td></tr>`;
+      const bankCharge = entry.bankCharge
+        ? formatAmount(entry.bankCharge, entry.bankChargeCurrency || 'IDR')
+        : '-';
+      return `<tr><td>${escapeHtml(formatDateDisplay(entry.incomeDate))}</td><td>${principalEntry ? 'Principal' : 'Operasional'}</td><td>${escapeHtml(principalEntry ? entry.principalName || '-' : '-')}</td><td>${escapeHtml(principalEntry ? entry.vesselName || '-' : '-')}</td><td>${escapeHtml(invoice)}</td><td>${escapeHtml(entry.remark)}</td><td>${escapeHtml(entry.bankName)}</td><td>${escapeHtml(`${entry.accountName} · ${entry.accountNumber}`)}</td><td class="amount">${escapeHtml(formatPrintAmount(entry.idrAmount))}</td><td class="amount">${escapeHtml(formatPrintAmount(entry.usdAmount))}</td><td class="amount">${escapeHtml(bankCharge)}</td></tr>`;
     }).join('');
     const range = startDate || endDate
       ? `${startDate ? formatDateDisplay(startDate) : 'Awal'} - ${endDate ? formatDateDisplay(endDate) : 'Akhir'}`
@@ -225,7 +233,7 @@ export const AccountsReceivableView: React.FC<AccountsReceivableViewProps> = ({ 
     const printedOn = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const fileDateRange = `${startDate || 'awal'}-${endDate || 'akhir'}`;
     const printTitle = `Incoming Funds Transfers ${fileDateRange} - Dicetak ${printedOn}`;
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(printTitle)}</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#1f2937;margin:0}.report-header{align-items:center;border-bottom:2px solid #158060;display:flex;gap:18px;justify-content:center;margin-bottom:14px;padding:0 0 12px;text-align:center}.report-logo{height:70px;object-fit:contain;width:90px}.report-heading h1{font-size:18px;margin:0 0 5px}.report-heading h2{font-size:13px;letter-spacing:.08em;margin:0 0 5px}.report-heading p{font-size:10px;color:#475569;margin:0}p.count{font-size:9px;color:#64748b;margin:0 0 10px}table{width:100%;border-collapse:collapse;font-size:7px}th{background:#eef3f9;text-align:left;padding:5px;border:1px solid #d5deea}th.amount,td.amount{text-align:right;white-space:nowrap}td{padding:5px;border:1px solid #dfe6ef;vertical-align:top;overflow-wrap:anywhere}tr:nth-child(even){background:#fafcff}tfoot td{background:#eef3f9;font-weight:700}@media print{thead{display:table-header-group}tr{break-inside:avoid}}</style></head><body><header class="report-header"><img class="report-logo" src="${getPublicLogoUrl()}" alt="Logo PT. Lentera Global Maritim"><div class="report-heading"><h1>PT. LENTERA GLOBAL MARITIM</h1><h2>INCOMING FUNDS TRANFERS</h2><p>Bulan Laporan: ${escapeHtml(range)}</p></div></header><p class="count">${filteredEntries.length} data</p><table><thead><tr><th>Date Income</th><th>Subject Data</th><th>Principal</th><th>Vessel</th><th>Invoice</th><th>Remark</th><th>Bank</th><th>A/C Account</th><th class="amount">IDR Amount</th><th class="amount">USD Amount</th></tr></thead><tbody>${rows || '<tr><td colspan="10">Tidak ada data pada periode ini.</td></tr>'}</tbody><tfoot><tr><td colspan="8" style="text-align:right">TOTAL</td><td class="amount">${escapeHtml(formatPrintAmount(totalIDR))}</td><td class="amount">${escapeHtml(formatPrintAmount(totalUSD))}</td></tr></tfoot></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}</script></body></html>`;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(printTitle)}</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#1f2937;margin:0}.report-header{align-items:center;border-bottom:2px solid #158060;display:flex;gap:18px;justify-content:center;margin-bottom:14px;padding:0 0 12px;text-align:center}.report-logo{height:70px;object-fit:contain;width:90px}.report-heading h1{font-size:18px;margin:0 0 5px}.report-heading h2{font-size:13px;letter-spacing:.08em;margin:0 0 5px}.report-heading p{font-size:10px;color:#475569;margin:0}p.count{font-size:9px;color:#64748b;margin:0 0 10px}table{width:100%;border-collapse:collapse;font-size:7px}th{background:#eef3f9;text-align:left;padding:5px;border:1px solid #d5deea}th.amount,td.amount{text-align:right;white-space:nowrap}td{padding:5px;border:1px solid #dfe6ef;vertical-align:top;overflow-wrap:anywhere}tr:nth-child(even){background:#fafcff}tfoot td{background:#eef3f9;font-weight:700}@media print{thead{display:table-header-group}tr{break-inside:avoid}}</style></head><body><header class="report-header"><img class="report-logo" src="${getPublicLogoUrl()}" alt="Logo PT. Lentera Global Maritim"><div class="report-heading"><h1>PT. LENTERA GLOBAL MARITIM</h1><h2>INCOMING FUNDS TRANFERS</h2><p>Bulan Laporan: ${escapeHtml(range)}</p></div></header><p class="count">${filteredEntries.length} data</p><table><thead><tr><th>Date Income</th><th>Subject Data</th><th>Principal</th><th>Vessel</th><th>Invoice</th><th>Remark</th><th>Bank</th><th>A/C Account</th><th class="amount">IDR Amount</th><th class="amount">USD Amount</th><th class="amount">Bank Charge</th></tr></thead><tbody>${rows || '<tr><td colspan="11">Tidak ada data pada periode ini.</td></tr>'}</tbody><tfoot><tr><td colspan="8" style="text-align:right">TOTAL</td><td class="amount">${escapeHtml(formatPrintAmount(totalIDR))}</td><td class="amount">${escapeHtml(formatPrintAmount(totalUSD))}</td><td class="amount">-</td></tr></tfoot></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}</script></body></html>`;
     printHtmlDocument(html, printTitle);
   };
 
@@ -239,6 +247,7 @@ export const AccountsReceivableView: React.FC<AccountsReceivableViewProps> = ({ 
     setRemark('');
     setIdrAmount('0');
     setUsdAmount('0');
+    setBankCharge('0');
     setAttachment(null);
     if (attachmentInputRef.current) attachmentInputRef.current.value = '';
   };
@@ -288,6 +297,7 @@ export const AccountsReceivableView: React.FC<AccountsReceivableViewProps> = ({ 
       remark,
       idrAmount,
       usdAmount,
+      bankCharge,
       usdIdrRateInput,
     };
     setError('');
@@ -306,9 +316,11 @@ export const AccountsReceivableView: React.FC<AccountsReceivableViewProps> = ({ 
     setMessage('');
     const parsedIdr = Number(idrAmount.replace(/,/g, '') || 0);
     const parsedUsd = Number(usdAmount.replace(/,/g, '') || 0);
+    const parsedBankCharge = Number(bankCharge.replace(/,/g, '') || 0);
     if ((subjectData === 'PRINCIPAL' && !selectedInvoice) || !selectedBank || !incomeDate || !remark.trim() || !attachment
       || !Number.isFinite(parsedIdr) || parsedIdr < 0
       || !Number.isFinite(parsedUsd) || parsedUsd < 0
+      || !Number.isFinite(parsedBankCharge) || parsedBankCharge < 0
       || (parsedUsd > 0 && (!Number.isFinite(effectiveUsdIdrRate) || effectiveUsdIdrRate <= 0))
       || (parsedIdr <= 0 && parsedUsd <= 0)) {
       setError('Lengkapi tanggal, rekening, photo bukti kas, remark, kurs valid untuk pemasukan USD, dan isi salah satu amount IDR/USD dengan nilai di atas nol. Untuk Principal, pilih Principal, Vessel, dan Invoice.');
@@ -329,6 +341,7 @@ export const AccountsReceivableView: React.FC<AccountsReceivableViewProps> = ({ 
         remark: remark.trim(),
         idrAmount: parsedIdr,
         usdAmount: parsedUsd,
+        bankCharge: parsedBankCharge,
         exchangeRateUSDToIDR: effectiveUsdIdrRate,
         attachmentName: attachment.name,
         attachmentDataUrl: attachment.dataUrl,
@@ -432,6 +445,19 @@ export const AccountsReceivableView: React.FC<AccountsReceivableViewProps> = ({ 
           <label className="text-xs font-semibold text-slate-600">USD Amount
             <input type="text" inputMode="decimal" value={usdAmount} onChange={(event) => setUsdAmount(formatGroupedAmountInput(event.target.value, 2))} className="mt-1 h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900" />
           </label>
+          <label className="text-xs font-semibold text-slate-600">Bank Charge {selectedBank ? `(${selectedBank.currency || 'IDR'})` : ''}
+            <input
+              type="text"
+              inputMode={selectedBank?.currency === 'USD' ? 'decimal' : 'numeric'}
+              value={bankCharge}
+              onChange={(event) => setBankCharge(formatGroupedAmountInput(event.target.value, selectedBank?.currency === 'USD' ? 2 : 0))}
+              disabled={!selectedBank}
+              className="mt-1 h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 disabled:bg-slate-100"
+            />
+            <span className="mt-1 block text-[10px] font-normal text-slate-500">
+              Untuk Principal, ditambahkan ke nilai invoice/advance; IDR/USD Amount tetap dana aktual yang masuk ke rekening.
+            </span>
+          </label>
           <div className="text-xs font-semibold text-slate-600">
             <label htmlFor="receivable-usd-idr-rate">{isInvoiceRateLocked ? 'Kurs FDA/FPDA USD/IDR' : 'Kurs Harian USD/IDR'}</label>
             <div className="mt-1 flex gap-2">
@@ -474,14 +500,14 @@ export const AccountsReceivableView: React.FC<AccountsReceivableViewProps> = ({ 
           {invalidDateRange && <p role="alert" className="w-full text-xs font-semibold text-rose-600">START harus sebelum atau sama dengan END.</p>}
         </div>
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm">
-          <table className="w-full min-w-[1300px] text-left text-xs">
+          <table className="w-full min-w-[1400px] text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[10px] uppercase text-slate-500">
               <tr>
-                <th className="p-3">No. Penerimaan</th><th className="p-3">Date Income</th><th className="p-3">Subject Data</th><th className="p-3">Principal</th><th className="p-3">Vessel</th><th className="p-3">Invoice</th><th className="p-3">Remark</th><th className="p-3">Bank</th><th className="p-3">A/C Account</th><th className="p-3 text-right">IDR Amount</th><th className="p-3 text-right">USD Amount</th><th className="p-3">Photo Bukti Kas</th><th className="p-3"><span className="sr-only">Rincian</span></th>
+                <th className="p-3">No. Penerimaan</th><th className="p-3">Date Income</th><th className="p-3">Subject Data</th><th className="p-3">Principal</th><th className="p-3">Vessel</th><th className="p-3">Invoice</th><th className="p-3">Remark</th><th className="p-3">Bank</th><th className="p-3">A/C Account</th><th className="p-3 text-right">IDR Amount</th><th className="p-3 text-right">USD Amount</th><th className="p-3 text-right">Bank Charge</th><th className="p-3">Photo Bukti Kas</th><th className="p-3"><span className="sr-only">Rincian</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredEntries.length === 0 ? <tr><td colSpan={13} className="p-8 text-center text-slate-500">Belum ada data receivable pada periode ini.</td></tr> : filteredEntries.map((entry) => (
+              {filteredEntries.length === 0 ? <tr><td colSpan={14} className="p-8 text-center text-slate-500">Belum ada data receivable pada periode ini.</td></tr> : filteredEntries.map((entry) => (
                 <React.Fragment key={entry.id}>
                 <tr className="hover:bg-slate-50">
                   <td className="p-3 whitespace-nowrap font-mono font-semibold text-emerald-800">{entry.receiptNumber || '-'}</td>
@@ -495,6 +521,7 @@ export const AccountsReceivableView: React.FC<AccountsReceivableViewProps> = ({ 
                   <td className="p-3 font-mono text-slate-700">{entry.accountName} · {entry.accountNumber}</td>
                   <td className="p-3 text-right font-mono text-slate-900">{entry.idrAmount > 0 ? formatAmount(entry.idrAmount, 'IDR') : '-'}</td>
                   <td className="p-3 text-right font-mono text-slate-900">{entry.usdAmount > 0 ? formatAmount(entry.usdAmount, 'USD') : '-'}</td>
+                  <td className="p-3 text-right font-mono text-slate-900">{entry.bankCharge ? formatAmount(entry.bankCharge, entry.bankChargeCurrency || 'IDR') : '-'}</td>
                   <td className="p-3"><a href={`/api/receivables.php?action=attachment&id=${encodeURIComponent(entry.id)}`} download={entry.attachmentName} className="font-semibold text-emerald-700 hover:underline">Lihat Foto</a></td>
                   <td className="p-3 text-right">
                     <button type="button" onClick={() => setExpandedEntryId((current) => current === entry.id ? null : entry.id)} aria-expanded={expandedEntryId === entry.id} aria-label={`${expandedEntryId === entry.id ? 'Tutup' : 'Buka'} rincian penerimaan ${entry.receiptNumber || entry.id}`} title="Rincian transaksi" className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50">
@@ -504,14 +531,15 @@ export const AccountsReceivableView: React.FC<AccountsReceivableViewProps> = ({ 
                 </tr>
                 {expandedEntryId === entry.id && (
                   <tr className="bg-slate-50">
-                    <td colSpan={13} className="px-4 py-4">
+                    <td colSpan={14} className="px-4 py-4">
                       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                         <div><div className="text-[10px] font-bold uppercase text-slate-500">No. Penerimaan / Jurnal</div><div className="mt-1 font-mono text-xs font-semibold text-slate-800">{entry.receiptNumber || '-'} / {entry.journalNumber || 'Belum dijurnal'}</div></div>
                         <div><div className="text-[10px] font-bold uppercase text-slate-500">Subject / Tujuan</div><div className="mt-1 text-xs text-slate-800">{entry.subjectData === 'OPERATIONAL' ? 'Operasional' : 'Principal'} · {entry.paymentType === 'ADVANCE_PAYMENT' ? 'Advance Payment' : 'Invoice'}</div></div>
                         <div><div className="text-[10px] font-bold uppercase text-slate-500">Principal / Vessel</div><div className="mt-1 text-xs text-slate-800">{entry.principalName || '-'} / {entry.vesselName || '-'}</div></div>
                         <div><div className="text-[10px] font-bold uppercase text-slate-500">Invoice</div><div className="mt-1 text-xs text-slate-800">{entry.invoiceType || '-'} · {entry.invoiceNo || '-'}</div></div>
                         <div><div className="text-[10px] font-bold uppercase text-slate-500">Rekening</div><div className="mt-1 text-xs text-slate-800">{entry.bankName} · {entry.accountName} · {entry.accountNumber}</div></div>
-                        <div><div className="text-[10px] font-bold uppercase text-slate-500">Nominal</div><div className="mt-1 text-xs text-slate-800">{formatAmount(entry.idrAmount, 'IDR')} · {formatAmount(entry.usdAmount, 'USD')}</div></div>
+                        <div><div className="text-[10px] font-bold uppercase text-slate-500">Dana masuk</div><div className="mt-1 text-xs text-slate-800">{formatAmount(entry.idrAmount, 'IDR')} · {formatAmount(entry.usdAmount, 'USD')}</div></div>
+                        <div><div className="text-[10px] font-bold uppercase text-slate-500">Bank Charge</div><div className="mt-1 text-xs text-slate-800">{entry.bankCharge ? formatAmount(entry.bankCharge, entry.bankChargeCurrency || 'IDR') : '-'}</div></div>
                         <div><div className="text-[10px] font-bold uppercase text-slate-500">Kurs USD/IDR</div><div className="mt-1 text-xs text-slate-800">{entry.exchangeRateUSDToIDR > 0 ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }).format(entry.exchangeRateUSDToIDR) : '-'}</div></div>
                         <div className="sm:col-span-2 xl:col-span-4"><div className="text-[10px] font-bold uppercase text-slate-500">Remark</div><div className="mt-1 whitespace-pre-wrap text-xs text-slate-800">{entry.remark || '-'}</div></div>
                         <div className="sm:col-span-2 xl:col-span-4"><div className="text-[10px] font-bold uppercase text-slate-500">Dibuat oleh</div><div className="mt-1 text-xs text-slate-800">{entry.createdBy || '-'} · {entry.createdAt || '-'}</div></div>

@@ -759,6 +759,12 @@ export const FDAView: React.FC<FDAViewProps> = ({
         'USD',
         viewCurrency,
         Number(entry.exchangeRateUSDToIDR) || effectiveExchangeRate,
+      )
+      + convertReceiptCurrency(
+        Number(entry.bankCharge || 0),
+        entry.bankChargeCurrency || 'IDR',
+        viewCurrency,
+        Number(entry.exchangeRateUSDToIDR) || effectiveExchangeRate,
       ), 0);
   const currentAdvanceReceived = jobAdvanceReceived + financeAdvanceReceived;
   const advanceReceived = isFDAApproved && typeof activeJob.fda?.advancePaymentAtApproval === 'number'
@@ -2345,9 +2351,23 @@ export const FDAView: React.FC<FDAViewProps> = ({
                   <div key={entry.id} className="min-w-0 break-words rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 leading-relaxed">
                     {formatDateDisplay(entry.incomeDate)} · {formatAccountingNumber(
                       convertReceiptCurrency(Number(entry.idrAmount || 0), 'IDR', viewCurrency)
-                        + convertReceiptCurrency(Number(entry.usdAmount || 0), 'USD', viewCurrency),
+                        + convertReceiptCurrency(Number(entry.usdAmount || 0), 'USD', viewCurrency)
+                        + convertReceiptCurrency(
+                          Number(entry.bankCharge || 0),
+                          entry.bankChargeCurrency || 'IDR',
+                          viewCurrency,
+                          Number(entry.exchangeRateUSDToIDR) || effectiveExchangeRate,
+                        ),
                       viewCurrency,
-                    )} {viewCurrency} · Finance ({entry.invoiceType}: {entry.invoiceNo}) · {entry.bankName} · {entry.remark}
+                    )} {viewCurrency}{(entry.bankCharge || 0) > 0 && ` (termasuk Bank Charge ${formatAccountingNumber(
+                      convertReceiptCurrency(
+                        Number(entry.bankCharge || 0),
+                        entry.bankChargeCurrency || 'IDR',
+                        viewCurrency,
+                        Number(entry.exchangeRateUSDToIDR) || effectiveExchangeRate,
+                      ),
+                      viewCurrency,
+                    )})`} · Finance ({entry.invoiceType}: {entry.invoiceNo}) · {entry.bankName} · {entry.remark}
                   </div>
                 ))}
                 {advancePaymentHistory.map((receipt) => (

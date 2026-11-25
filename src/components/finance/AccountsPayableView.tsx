@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, ChevronDown, ChevronRight, Eye, FileText, Printer, Search, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronRight, Eye, Printer, Search, X } from 'lucide-react';
 import { BankAccount, JobCall, PaymentVoucher, User } from '../../types';
 import { db } from '../../db/storage';
 import { dataApi } from '../../lib/dataApi';
@@ -512,7 +512,7 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
         0,
       ),
     })).filter((entry) => entry.amount > 0);
-    const printVoucherNumber = printVoucher.voucherNumber || db.getNextFinanceVoucherNumber(printDate, printVoucher.branchName || db.getActorBranch());
+    const printVoucherNumber = printVoucher.voucherNumber || printVoucher.paymentBatchNumber || db.getNextFinanceVoucherNumber(printDate, printVoucher.branchName || db.getActorBranch());
     const printWindow = isAndroidApp() ? null : window.open('', '_blank', 'width=1100,height=800');
     if (!isAndroidApp() && !printWindow) {
       setError('Popup diblokir; buka kembali dan lanjutkan dengan form ini.');
@@ -1178,7 +1178,7 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
                       <td className="p-3.5 font-mono text-slate-700">{voucher.voucherNumber || '-'}</td>
                       <td className="whitespace-nowrap p-3.5 font-mono font-bold text-slate-900">
                         {voucher.requestNumber}
-                        {voucher.paymentBatchNumber && <div className="mt-1 text-[10px] font-semibold text-blue-700">Batch: {voucher.paymentBatchNumber}</div>}
+                        {voucher.paymentBatchNumber && <div className="mt-1 text-[10px] font-semibold text-blue-700">Referensi batch: {voucher.paymentBatchNumber}</div>}
                       </td>
                       <td className="whitespace-nowrap p-3.5 text-slate-700">{formatDate(voucher.requestDate)}</td>
                       <td className="whitespace-nowrap p-3.5 text-slate-700">{formatDate(voucher.requestedPaymentDate)}</td>
@@ -1219,9 +1219,6 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
                         <div className="flex items-center justify-center gap-2">
                           {mode === 'INPUT' && voucher.status === 'APPROVED' && (
                             <>
-                              <button type="button" onClick={() => { setPaymentFormProof(null); setPaymentFormVoucherId(voucher.id); }} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700">
-                                Bayar
-                              </button>
                               <button
                                 type="button"
                                 onClick={() => { setRejectingVoucherId(voucher.id); setRejectionReason(''); setError(''); }}
@@ -1233,15 +1230,6 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
                           )}
                           {voucher.status === 'PAID' && (
                             <>
-                              <button
-                                type="button"
-                                title="Lihat Payment Voucher"
-                                aria-label={`Lihat Payment Voucher ${voucher.requestNumber}`}
-                                onClick={() => handleOpenInvoiceView(voucher, true)}
-                                className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-700"
-                              >
-                                <FileText size={16} />
-                              </button>
                               <button
                                 type="button"
                                 title={voucher.paymentProofDataUrl ? 'Lihat bukti pembayaran' : 'Bukti pembayaran belum diunggah'}

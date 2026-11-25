@@ -349,6 +349,13 @@ export const AccountingWorkspace: React.FC = () => {
                   )}
                   <div><span className="text-slate-500">Surcharge: </span><span className="font-mono font-semibold">{formatAmount(selected.sourceDetails.surcharge || 0, selected.currency)}</span></div>
                   <div><span className="text-slate-500">Biaya Lain: </span><span className="font-mono font-semibold">{formatAmount(selected.sourceDetails.otherExpenses || 0, selected.currency)}</span></div>
+                  {selected.sourceType === 'RECEIVABLE' && (
+                    <div><span className="text-slate-500">Bank Charge: </span><span className="font-mono font-semibold">
+                      {(selected.sourceDetails.bankCharge || 0) > 0
+                        ? formatAmount(selected.sourceDetails.bankCharge || 0, selected.sourceDetails.bankChargeCurrency || selected.currency)
+                        : '-'}
+                    </span></div>
+                  )}
                   <div><span className="text-slate-500">Currency: </span><span className="font-semibold">{selected.sourceDetails.currency || selected.currency}</span></div>
                   <div><span className="text-slate-500">Kurs: </span><span className="font-mono font-semibold">
                     {(selected.sourceDetails.exchangeRateUSDToIDR || selected.exchangeRate) > 1
