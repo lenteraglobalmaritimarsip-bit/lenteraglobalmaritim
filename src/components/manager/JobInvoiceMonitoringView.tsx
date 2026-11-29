@@ -67,8 +67,7 @@ const buildMonitoringRow = (job: JobCall): InvoiceMonitoringRow => {
   const exchangeRate = Number(
     job.fda.exchangeRateUSDToIDR
     || job.quotation?.epda?.exchangeRateUSDToIDR
-    || job.exchangeRateUSDToIDR
-    || 15800,
+    || 0,
   );
   const rawTotal = Math.max(0, Number(job.fda.finalBilledToPrincipal || 0));
   const totalBilledIDR = Math.round(currency === 'USD' ? rawTotal * exchangeRate : rawTotal);
@@ -202,8 +201,7 @@ export const JobInvoiceMonitoringView: React.FC<JobInvoiceMonitoringViewProps> =
                 const exchangeRate = Number(
                   row.job.fda.exchangeRateUSDToIDR
                   || row.job.quotation?.epda?.exchangeRateUSDToIDR
-                  || row.job.exchangeRateUSDToIDR
-                  || 15800,
+                  || 0,
                 );
                 const originalTotal = Number(row.job.fda.finalBilledToPrincipal || 0);
                 return (

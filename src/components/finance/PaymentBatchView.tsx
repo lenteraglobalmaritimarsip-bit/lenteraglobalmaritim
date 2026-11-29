@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, CreditCard, ExternalLink, Layers3, Printer } from 'lucide-react';
 import { BankAccount, PaymentBatch, PaymentVoucher, User } from '../../types';
 import { db } from '../../db/storage';
+import { loadUsdIdrRateForDate } from '../../lib/api';
 import { formatDateDisplay } from '../../utils/date';
 import { printPaymentBatchReceipt } from '../../utils/paymentBatchPrint';
 
@@ -64,6 +65,9 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [bookingExchangeRate, setBookingExchangeRate] = useState<{ rate: number; date: string } | null>(null);
+  const [bookingExchangeRateError, setBookingExchangeRateError] = useState('');
+  const [isLoadingBookingExchangeRate, setIsLoadingBookingExchangeRate] = useState(false);
 
   const batchedVoucherIds = useMemo(
     () => new Set(paymentBatches.flatMap((batch) => batch.allocations.map((allocation) => allocation.voucherId))),
@@ -99,7 +103,34 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
   const totalAmount = selected.reduce((sum, voucher) => sum + Number(voucher.totalPaidAmount || 0), 0);
   const bankChargeAmount = Number(bankCharge.replace(/,/g, '') || 0);
   const totalSourceDebit = totalAmount + bankChargeAmount;
-  const compatibleBankAccounts = bankAccounts.filter((account) => account.currency === currency);
+
+  useEffect(() => {
+    if (currency !== 'USD' || !paymentDate) {
+      setBookingExchangeRate(null);
+      setBookingExchangeRateError('');
+      setIsLoadingBookingExchangeRate(false);
+      return;
+    }
+
+    let cancelled = false;
+    setBookingExchangeRate(null);
+    setBookingExchangeRateError('');
+    setIsLoadingBookingExchangeRate(true);
+    void loadUsdIdrRateForDate(paymentDate)
+      .then((result) => {
+        if (!cancelled) setBookingExchangeRate(result);
+      })
+      .catch((rateError: unknown) => {
+        if (!cancelled) {
+          setBookingExchangeRateError(rateError instanceof Error ? rateError.message : 'Kurs USD/IDR historis gagal dimuat.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingBookingExchangeRate(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [currency, paymentDate]);
 
   const toggleVoucher = (voucher: PaymentVoucher) => {
     setError('');
@@ -152,8 +183,8 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
       setError('Pilih sedikitnya satu voucher yang masih menunggu pembayaran.');
       return;
     }
-    if (!bankAccountId || !compatibleBankAccounts.some((account) => account.id === bankAccountId)) {
-      setError(`Pilih rekening sumber dengan mata uang ${currency}.`);
+    if (!bankAccountId || !bankAccounts.some((account) => account.id === bankAccountId)) {
+      setError('Pilih rekening sumber pembayaran.');
       return;
     }
     if (!directorUsers.some((user) => user.name === accountingSignerName)) {
@@ -340,7 +371,7 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
             <label className="text-xs font-semibold text-slate-600">Rekening sumber
               <select value={bankAccountId} onChange={(event) => setBankAccountId(event.target.value)} disabled={!firstVoucher} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800">
                 <option value="">Pilih rekening...</option>
-                {compatibleBankAccounts.map((account) => <option key={account.id} value={account.id}>{account.bankName} · {account.accountNumber} · {account.currency}</option>)}
+                {bankAccounts.map((account) => <option key={account.id} value={account.id}>{account.bankName} · {account.accountNumber} · {account.currency || '-'}</option>)}
               </select>
             </label>
             <div className="space-y-4">
@@ -366,6 +397,20 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
             </div>
             <label className="text-xs font-semibold text-slate-600">Referensi transfer (opsional)
               <input maxLength={150} value={bankTransferReference} onChange={(event) => setBankTransferReference(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800" />
+              {currency === 'USD' && (
+                <span className="mt-1 block rounded-lg bg-blue-50 px-3 py-2 text-[11px] font-normal text-blue-800">
+                  {isLoadingBookingExchangeRate
+                    ? 'Memuat kurs USD/IDR untuk tanggal pembukuan...'
+                    : bookingExchangeRateError
+                      ? <span role="alert">{bookingExchangeRateError}</span>
+                      : bookingExchangeRate
+                        ? <>
+                            <span className="block">Kurs pembukuan ({bookingExchangeRate.date}): 1 USD = IDR {new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }).format(bookingExchangeRate.rate)}</span>
+                            <span className="mt-1 block font-semibold">Ekuivalen pembayaran {money(totalAmount, 'USD')} = {money(totalAmount * bookingExchangeRate.rate, 'IDR')}</span>
+                          </>
+                        : 'Kurs USD/IDR untuk tanggal pembukuan belum tersedia.'}
+                </span>
+              )}
             </label>
             <label className="text-xs font-semibold text-slate-600 sm:col-span-2">Bukti transfer (JPG/PNG/PDF, maksimal 1 MB)
               <input type="file" accept="image/jpeg,image/png,application/pdf" onChange={(event) => { void handleProofChange(event); }} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-600" />

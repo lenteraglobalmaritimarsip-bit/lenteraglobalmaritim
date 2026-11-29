@@ -30,7 +30,7 @@ const formatIDR = (amount: number) =>
   }).format(amount);
 
 const getExchangeRate = (job: JobCall) =>
-  Number(job.fda?.exchangeRateUSDToIDR || job.exchangeRateUSDToIDR || 15800);
+  Number(job.fda?.exchangeRateUSDToIDR || job.quotation?.epda?.exchangeRateUSDToIDR || 0);
 
 const getBilledToPrincipalIDR = (job: JobCall, fpdaTotalIDR: number) => {
   const rate = getExchangeRate(job);

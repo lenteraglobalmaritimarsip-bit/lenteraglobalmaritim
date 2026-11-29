@@ -24,6 +24,23 @@ function validBranchSelection(?string $branchId, ?string $branchCode): bool
     return is_string($code) && branchNameKey($code) === branchNameKey($branchCode);
 }
 
+function canonicalizeJsonValue(mixed $value): mixed
+{
+    if (!is_array($value)) return $value;
+    $keys = array_keys($value);
+    $isList = $keys === [] || $keys === range(0, count($keys) - 1);
+    if (!$isList) ksort($value, SORT_STRING);
+    foreach ($value as $key => $child) $value[$key] = canonicalizeJsonValue($child);
+    return $value;
+}
+
+function sameJsonValue(mixed $left, mixed $right): bool
+{
+    $leftJson = json_encode(canonicalizeJsonValue($left), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $rightJson = json_encode(canonicalizeJsonValue($right), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    return $leftJson !== false && $rightJson !== false && $leftJson === $rightJson;
+}
+
 function isJktFinanceActor(array $actor): bool
 {
     return ($actor['role'] ?? '') === 'FINANCE'
@@ -48,7 +65,7 @@ function normalizedManagerApproval(array $approval): array
 function stateRevision(array $state): string
 {
     unset($state['currentRole'], $state['selectedJobId'], $state['auditLogs']);
-    $encoded = json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $encoded = json_encode(canonicalizeJsonValue($state), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if ($encoded === false) throw new RuntimeException('Unable to calculate application state revision');
     return hash('sha256', $encoded);
 }
@@ -58,7 +75,7 @@ function isPaymentVoucherApprovalOnlyChange(array $newVoucher, array $oldVoucher
     foreach (['status', 'managerNote', 'reviewedBy', 'reviewedAt'] as $field) {
         unset($newVoucher[$field], $oldVoucher[$field]);
     }
-    return json_encode($newVoucher) === json_encode($oldVoucher);
+    return sameJsonValue($newVoucher, $oldVoucher);
 }
 
 function validatePaymentVoucherApprovalTargets(array $newState, array $oldState, array $actor): ?string
@@ -206,7 +223,7 @@ function validatePaymentVoucherApprovalChanges(array $newState, array $oldState,
         if ($approvalMetadataChanged && !$isRejectedResubmission) {
             return 'Informasi review hanya dapat diubah saat approver mengambil keputusan.';
         }
-        if (($actor['role'] ?? '') === 'DIRECTOR' && json_encode($voucher) !== json_encode($oldVoucher)) {
+        if (($actor['role'] ?? '') === 'DIRECTOR' && !sameJsonValue($voucher, $oldVoucher)) {
             return 'Direktur hanya dapat menyetujui atau menolak voucher yang ditujukan kepadanya.';
         }
     }
@@ -619,6 +636,9 @@ function validateUserBranches(array $newState, array $oldState): ?string
 
 function validatePaymentVoucherBranches(array $newState, array $oldState, array $actor): ?string
 {
+    if (!in_array((string) ($actor['role'] ?? ''), ['FDA', 'FINANCE'], true)) {
+        return null;
+    }
     $oldVouchers = [];
     foreach ($oldState['paymentVouchers'] ?? [] as $voucher) {
         if (isset($voucher['id'])) $oldVouchers[(string) $voucher['id']] = $voucher;
@@ -667,7 +687,7 @@ function validatePaymentVoucherBranches(array $newState, array $oldState, array 
         }
 
         $itemsChanged = $oldVoucher === null
-            || json_encode($voucher['items'] ?? []) !== json_encode($oldVoucher['items'] ?? []);
+            || !sameJsonValue($voucher['items'] ?? [], $oldVoucher['items'] ?? []);
         if (($voucher['jobInfo'] ?? '') === 'JOB_VESSEL' && $itemsChanged) {
             foreach ($voucher['items'] ?? [] as $item) {
                 $jobNumber = trim((string) ($item['jobNumber'] ?? ''));
@@ -684,7 +704,7 @@ function validatePaymentVoucherBranches(array $newState, array $oldState, array 
 
         if ($oldVoucher !== null && ($actor['role'] ?? '') !== 'ADMIN'
             && !(($actor['role'] ?? '') === 'DIRECTOR' && isPaymentVoucherApprovalOnlyChange($voucher, $oldVoucher))) {
-            $changed = json_encode($voucher) !== json_encode($oldVoucher);
+            $changed = !sameJsonValue($voucher, $oldVoucher);
             if ($changed && ($branch === '' || $actorBranch === '' || branchNameKey($branch) !== $actorBranch
                 || ($branchId !== '' && $actorBranchId !== '' && branchIdKey($branchId) !== $actorBranchId))
                 && !($isBatchPayment && isJktFinanceActor($actor))) {
@@ -828,7 +848,7 @@ function describeJobUpdate(array $oldJob, array $newJob, string $role): string
     };
     $changed = [];
     foreach ($sections as $field => $label) {
-        if (json_encode($oldJob[$field] ?? null) !== json_encode($newJob[$field] ?? null)) $changed[$label] = true;
+        if (!sameJsonValue($oldJob[$field] ?? null, $newJob[$field] ?? null)) $changed[$label] = true;
     }
     $roleLabel = match ($role) {
         'SALES' => 'Sales',
@@ -988,6 +1008,10 @@ function applyNonAdminMasterData(array &$state, array $before, string $role): vo
     foreach (['users', 'ports', 'zones'] as $key) {
         $state[$key] = $before[$key];
     }
+    if ($role === 'SALES') {
+        $state['paymentVouchers'] = $before['paymentVouchers'] ?? [];
+        $state['paymentBatches'] = $before['paymentBatches'] ?? [];
+    }
     if ($role !== 'SALES') {
         $state['customers'] = $before['customers'] ?? [];
     } else {
@@ -1010,7 +1034,7 @@ function applyNonAdminMasterData(array &$state, array $before, string $role): vo
             if (isset($incomingCustomerIds[$id])) jsonResponse(['error' => 'Customer ID tidak boleh duplikat'], 400);
             $incomingCustomerIds[$id] = true;
             if (isset($existingCustomers[$id])) {
-                if (json_encode($existingCustomers[$id]) !== json_encode($customer)) {
+                if (!sameJsonValue($existingCustomers[$id], $customer)) {
                     jsonResponse(['error' => 'Hanya Admin yang dapat mengubah atau menghapus master Customer'], 403);
                 }
                 continue;
@@ -1038,9 +1062,6 @@ function applyNonAdminMasterData(array &$state, array $before, string $role): vo
             }
             $newCustomers[] = $customer;
         }
-        if (array_diff_key($existingCustomers, $incomingCustomerIds)) {
-            jsonResponse(['error' => 'Hanya Admin yang dapat mengubah atau menghapus master Customer'], 403);
-        }
         $state['customers'] = array_merge($before['customers'] ?? [], $newCustomers);
     }
 
@@ -1058,7 +1079,7 @@ function applyNonAdminMasterData(array &$state, array $before, string $role): vo
         if (isset($incomingVesselIds[$id])) jsonResponse(['error' => 'Vessel ID tidak boleh duplikat'], 400);
         $incomingVesselIds[$id] = true;
         if (isset($existingVessels[$id])) {
-            if (json_encode($existingVessels[$id]) !== json_encode($vessel)) {
+            if (!sameJsonValue($existingVessels[$id], $vessel)) {
                 jsonResponse(['error' => 'Hanya Admin yang dapat mengubah atau menghapus master Vessel'], 403);
             }
             continue;
@@ -1082,9 +1103,6 @@ function applyNonAdminMasterData(array &$state, array $before, string $role): vo
             jsonResponse(['error' => 'Data master Vessel tidak lengkap atau tidak valid'], 400);
         }
         $newVessels[] = $vessel;
-    }
-    if (array_diff_key($existingVessels, $incomingVesselIds)) {
-        jsonResponse(['error' => 'Hanya Admin yang dapat mengubah atau menghapus master Vessel'], 403);
     }
     $state['vessels'] = array_merge($before['vessels'] ?? [], $newVessels);
     $state['vendorPartners'] = $before['vendorPartners'] ?? [];
@@ -1400,7 +1418,7 @@ try {
             }
         }
         if (($oldVoucher['status'] ?? '') === 'PAID' && ($voucher['status'] ?? '') === 'PAID') {
-            if (json_encode($oldVoucher['paymentJournalLines'] ?? []) !== json_encode($voucher['paymentJournalLines'] ?? [])) {
+            if (!sameJsonValue($oldVoucher['paymentJournalLines'] ?? [], $voucher['paymentJournalLines'] ?? [])) {
                 $pdo->query("SELECT RELEASE_LOCK('maritimport_app_state')");
                 jsonResponse(['error' => 'Jurnal yang sudah diposting tidak dapat diubah. Gunakan alur koreksi Finance.'], 403);
             }
@@ -1564,7 +1582,7 @@ try {
             $actorBranchId = branchIdKey((string) ($actor['branch_id'] ?? ''));
             $jobBranchMismatch = ($actorBranch !== '' && $jobBranch !== '' && $jobBranch !== $actorBranch)
                 || ($actorBranchId !== '' && $jobBranchId !== '' && $jobBranchId !== $actorBranchId);
-            $jobChanged = json_encode($oldJob) !== json_encode($newJob);
+            $jobChanged = !sameJsonValue($oldJob, $newJob);
             $isJktFinanceCrossBranchJob = $jobBranchMismatch && $isJktFinanceBypass;
             if ($jobChanged && $jobBranchMismatch
                 && in_array($actor['role'], ['SALES', 'MANAGER_OPS', 'FDA', 'FINANCE'], true)
@@ -1572,7 +1590,7 @@ try {
                 jsonResponse(['error' => 'Job hanya dapat diproses oleh user pada branch pemiliknya'], 403);
             }
             if ($jobChanged && $isJktFinanceCrossBranchJob
-                && json_encode($oldJob['ap'] ?? []) !== json_encode($newJob['ap'] ?? [])) {
+                && !sameJsonValue($oldJob['ap'] ?? [], $newJob['ap'] ?? [])) {
                 jsonResponse(['error' => 'Pembayaran vendor tetap harus diproses oleh branch pemilik Job'], 403);
             }
             $voidFields = ['voidedAt', 'voidedBy', 'voidReason'];
@@ -1759,10 +1777,10 @@ try {
             }
             if ($actor['role'] === 'FDA'
                 && ($oldJob['managerApproval']['status'] ?? '') !== 'APPROVED'
-                && json_encode($oldJob) !== json_encode($newJob)) {
+                && !sameJsonValue($oldJob, $newJob)) {
                 jsonResponse(['error' => 'Manager approval is required before FDA changes'], 403);
             }
-            if (json_encode($oldJob) !== json_encode($newJob)) $changedJobIds[] = $jobId;
+            if (!sameJsonValue($oldJob, $newJob)) $changedJobIds[] = $jobId;
         }
         if ($actor['role'] !== 'SALES' && count($newJobs) !== count($oldJobs)) {
             jsonResponse(['error' => 'Only Sales can create jobs'], 403);

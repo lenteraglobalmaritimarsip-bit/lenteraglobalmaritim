@@ -1067,9 +1067,6 @@ class DatabaseService {
     }
     const bankAccount = (this.state.bankAccounts || []).find((account) => account.id === input.paidFromBankAccountId);
     if (!bankAccount) throw new Error('Pilih rekening sumber pembayaran.');
-    if (!bankAccount.currency || bankAccount.currency !== (first.currency || 'IDR')) {
-      throw new Error(`Pilih rekening sumber dengan mata uang ${first.currency || 'IDR'}.`);
-    }
     if ((bankAccount.branchId && branchId)
       ? bankAccount.branchId !== branchId
       : normalize(bankAccount.branchName) !== normalize(branchName)) {
@@ -1654,7 +1651,7 @@ class DatabaseService {
       customerId: jobData.customerId || '',
       customerName: jobData.customerName || '',
       currency: jobData.currency || 'USD',
-      exchangeRateUSDToIDR: 15800,
+      exchangeRateUSDToIDR: 0,
       eta: jobData.eta ?? '',
       etd: jobData.etd ?? '',
       purposeOfCall: jobData.purposeOfCall || 'CARGO_DISCHARGE',
@@ -1859,8 +1856,8 @@ class DatabaseService {
       ? approvedFpda.currency
       : job.fda.currency || job.currency || 'IDR';
     const exchangeRate = crewOnlyFpda
-      ? approvedFpda.exchangeRate || job.exchangeRateUSDToIDR || 15800
-      : job.fda.exchangeRateUSDToIDR || job.exchangeRateUSDToIDR || 15800;
+      ? approvedFpda.exchangeRate || 0
+      : job.fda.exchangeRateUSDToIDR || job.quotation?.epda?.exchangeRateUSDToIDR || 0;
     const rawInvoiceTotal = crewOnlyFpda
       ? approvedFpda.total
       : job.fda.finalBilledToPrincipal
@@ -1889,6 +1886,9 @@ class DatabaseService {
         : 0;
       return sum + received - refund;
     }, 0);
+    if (!Number.isFinite(rawReceivedTotal)) {
+      return { ok: false, message: 'Closing belum dapat dilakukan. Kurs penerimaan atau refund lintas mata uang belum tersedia.' };
+    }
     const receivedTotal = Math.round((rawReceivedTotal + Number.EPSILON) * invoicePrecision) / invoicePrecision;
     const outstanding = Math.max(0, invoiceTotal - receivedTotal);
     const floatingPointTolerance = Number.EPSILON * Math.max(1, Math.abs(invoiceTotal), Math.abs(receivedTotal)) * 4;

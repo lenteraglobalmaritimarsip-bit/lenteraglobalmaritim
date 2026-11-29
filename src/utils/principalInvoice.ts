@@ -12,6 +12,7 @@ const roundCurrency = (amount: number, currency: Currency) => currency === 'IDR'
 
 const convertCurrency = (amount: number, from: Currency, to: Currency, exchangeRate: number) => {
   if (from === to) return amount;
+  if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) return Number.NaN;
   return from === 'USD' ? amount * exchangeRate : amount / exchangeRate;
 };
 
@@ -21,8 +22,7 @@ const getInvoiceCurrency = (job: JobCall): Currency =>
 const getExchangeRate = (job: JobCall) => Number(
   job.fda?.exchangeRateUSDToIDR
   || job.quotation?.epda?.exchangeRateUSDToIDR
-  || job.exchangeRateUSDToIDR
-  || 15800,
+  || 0,
 );
 
 export const convertPrincipalReceiptAmount = (
@@ -102,6 +102,8 @@ export const syncPrincipalInvoiceSettlement = (job: JobCall): JobCall => {
     && (balanceDueUSD > 0 || balanceDueIDR > 0 || pendingRefund > 0)
     ? 'ISSUED'
     : principalInvoice.status;
+  if (![invoiceAmount, advanceUSD, advanceIDR, invoiceUSD, invoiceIDR, receivedUSD, receivedIDR, balanceDueUSD, balanceDueIDR, pendingRefund]
+    .every(Number.isFinite)) return job;
   if (principalInvoice.advanceDeductedUSD === advanceUSD
     && principalInvoice.advanceDeductedIDR === advanceIDR
     && principalInvoice.balanceDueUSD === balanceDueUSD

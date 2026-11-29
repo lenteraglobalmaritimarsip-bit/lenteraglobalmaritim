@@ -128,8 +128,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   }).format(amount);
   const getJobExchangeRate = (job: JobCall) => job.fda?.exchangeRateUSDToIDR
     || job.quotation?.epda?.exchangeRateUSDToIDR
-    || job.exchangeRateUSDToIDR
-    || 15800;
+    || 0;
   const isFDAApproved = (job?: JobCall) => Boolean(job?.fda?.fdaApproved || job?.fda?.approvalStatus === 'APPROVED');
   const getApprovedFpda = (job: JobCall) => approvedFpdaTotals.find((fpda) =>
     fpda.jobId === job.jobId && Boolean(fpda.pdaNo) && fpda.total > 0

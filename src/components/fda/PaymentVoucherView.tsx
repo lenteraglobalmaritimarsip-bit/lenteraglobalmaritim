@@ -6,7 +6,7 @@ import { dataApi } from '../../lib/dataApi';
 import { listFpdaNumbers, loadUsdIdrRateForDate } from '../../lib/api';
 import { parseTariffNumber } from '../../utils/tariff';
 import { printPaymentVoucher } from '../../utils/voucherPrint';
-import { getPaymentVoucherPphRate, PAYMENT_VOUCHER_VAT_RATE } from '../../utils/paymentVoucherTax';
+import { getPaymentVoucherPphRate, PAYMENT_VOUCHER_VAT_RATE, PAYMENT_VOUCHER_VAT_RATES } from '../../utils/paymentVoucherTax';
 import { DateInput } from '../shared/DateInput';
 
 interface PaymentVoucherViewProps {
@@ -39,6 +39,7 @@ interface VoucherRow {
   remarks: string;
   amount: number;
   vatApplied: boolean;
+  vatRate: number;
   pphRate: number;
 }
 
@@ -69,6 +70,7 @@ const newRow = (): VoucherRow => ({
   remarks: '',
   amount: 0,
   vatApplied: false,
+  vatRate: 0,
   pphRate: 0,
 });
 
@@ -77,7 +79,7 @@ const money = (value: number, currency: Currency = 'IDR') => currency === 'USD'
   : new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value || 0);
 
 const calculate = (row: VoucherRow) => {
-  const vatAmount = row.vatApplied ? row.amount * PAYMENT_VOUCHER_VAT_RATE : 0;
+  const vatAmount = row.vatApplied ? row.amount * row.vatRate : 0;
   const total = row.amount + vatAmount;
   const pph23Amount = row.amount * row.pphRate;
   return { vatAmount, total, pph23Amount, paidAmount: total - pph23Amount };
@@ -141,6 +143,7 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
         remarks: item.remarks || '',
         amount: item.amount,
         vatApplied: !!item.vatApplied,
+        vatRate: item.vatRate ?? (item.vatApplied ? PAYMENT_VOUCHER_VAT_RATE : 0),
         pphRate: getPaymentVoucherPphRate(item),
       }))
     : []);
@@ -343,6 +346,8 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
         const restoreRow = (row: VoucherRow) => ({
           ...newRow(),
           ...row,
+          vatApplied: row.vatApplied ?? false,
+          vatRate: row.vatRate ?? (row.vatApplied ? PAYMENT_VOUCHER_VAT_RATE : 0),
           category: row.category || '',
           tariffType: row.tariffType || 'FIXED',
           price: row.price ?? row.amount ?? 0,
@@ -477,6 +482,7 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
       remarks: row.remarks.trim(),
       amount: row.amount,
       vatApplied: row.vatApplied,
+      vatRate: row.vatRate,
       pph23Applied: row.pphRate > 0,
       pphRate: row.pphRate,
       ...(() => {
@@ -713,7 +719,15 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
               <span className="mb-1 block font-semibold text-slate-500">Amount ({currency})</span>
               <input inputMode="decimal" value={entryRow.amount ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(entryRow.amount) : ''} onChange={(event) => updateEntryRow({ amount: parseTariffNumber(event.target.value) })} className={`${inputClass} text-right font-mono`} placeholder="0" />
             </label>
-            <label className="flex items-end gap-2 pb-2 text-slate-700"><input type="checkbox" checked={entryRow.vatApplied} onChange={(event) => updateEntryRow({ vatApplied: event.target.checked })} /> VAT 11%</label>
+            <label className="block">
+              <span className="mb-1 block font-semibold text-slate-500">Tarif VAT</span>
+              <select value={entryRow.vatRate} onChange={(event) => {
+                const vatRate = Number(event.target.value);
+                updateEntryRow({ vatRate, vatApplied: vatRate > 0 });
+              }} className={inputClass}>
+                {PAYMENT_VOUCHER_VAT_RATES.map((rate) => <option key={rate.value} value={rate.value}>{rate.label}</option>)}
+              </select>
+            </label>
             <label className="block">
               <span className="mb-1 block font-semibold text-slate-500">Tarif PPh</span>
               <select value={entryRow.pphRate} onChange={(event) => updateEntryRow({ pphRate: Number(event.target.value) })} className={inputClass}>{PPH_RATES.map((rate) => <option key={rate.value} value={rate.value}>{rate.label}</option>)}</select>
@@ -722,7 +736,7 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
               <div className="mb-2 text-[10px] font-bold uppercase tracking-wide text-emerald-800">Pratinjau Perhitungan</div>
               <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] sm:grid-cols-3 xl:grid-cols-6">
                 <div><span className="block text-slate-500">Amount</span><span className="font-mono font-semibold text-slate-800">{money(entryRow.amount, currency)}</span></div>
-                <div><span className="block text-slate-500">VAT 11%</span><span className="font-mono font-semibold text-slate-800">{money(calculate(entryRow).vatAmount, currency)}</span></div>
+                <div><span className="block text-slate-500">VAT {entryRow.vatRate > 0 ? PAYMENT_VOUCHER_VAT_RATES.find((rate) => rate.value === entryRow.vatRate)?.label : '0%'}</span><span className="font-mono font-semibold text-slate-800">{money(calculate(entryRow).vatAmount, currency)}</span></div>
                 <div><span className="block text-slate-500">Total</span><span className="font-mono font-semibold text-slate-800">{money(calculate(entryRow).total, currency)}</span></div>
                 <div><span className="block text-slate-500">PPH {entryRow.pphRate > 0 ? `(${PPH_RATES.find((rate) => rate.value === entryRow.pphRate)?.label.replace('PPh ', '')})` : ''}</span><span className="font-mono font-semibold text-rose-700">{money(calculate(entryRow).pph23Amount, currency)}</span></div>
                 <div className="sm:col-span-2 xl:col-span-2"><span className="block text-slate-500">Paid Amount</span><span className="font-mono font-black text-slate-900">{money(calculate(entryRow).paidAmount, currency)}</span></div>

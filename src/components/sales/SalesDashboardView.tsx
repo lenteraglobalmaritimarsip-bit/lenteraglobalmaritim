@@ -87,7 +87,7 @@ export const SalesDashboardView:React.FC<SalesDashboardViewProps>=({jobCalls,onN
     .reduce((total, job) => {
       const epdaTotal = getEpdaGrandTotal(job);
       const currency = job.quotation.epda.currency || job.currency || 'USD';
-      const exchangeRate = Number(job.quotation.epda.exchangeRateUSDToIDR || job.exchangeRateUSDToIDR || 15800);
+      const exchangeRate = Number(job.quotation.epda.exchangeRateUSDToIDR || 0);
       const normalizedTotal = currency === 'USD'
         ? Math.round((epdaTotal + Number.EPSILON) * 100) / 100
         : epdaTotal;

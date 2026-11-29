@@ -133,7 +133,7 @@ export const printPaymentBatchReceipt = (batch: PaymentBatch, paymentVouchers: P
         </tbody></table>
         <h2>Rincian Item Pembayaran</h2>
         <table class="items">
-          <thead><tr><th>No</th><th>Request Number</th><th>Job Number</th><th>FDA / FPDA Number</th><th>Item Service</th><th>Amount (${escapeHtml(batch.currency)})</th><th>VAT 11% (${escapeHtml(batch.currency)})</th><th>Total (${escapeHtml(batch.currency)})</th><th>Potongan PPh (${escapeHtml(batch.currency)})</th><th>Paid Amount (${escapeHtml(batch.currency)})</th></tr></thead>
+          <thead><tr><th>No</th><th>Request Number</th><th>Job Number</th><th>FDA / FPDA Number</th><th>Item Service</th><th>Amount (${escapeHtml(batch.currency)})</th><th>VAT (${escapeHtml(batch.currency)})</th><th>Total (${escapeHtml(batch.currency)})</th><th>Potongan PPh (${escapeHtml(batch.currency)})</th><th>Paid Amount (${escapeHtml(batch.currency)})</th></tr></thead>
           <tbody>${itemRows}</tbody>
         </table>
         <table class="summary"><tbody>

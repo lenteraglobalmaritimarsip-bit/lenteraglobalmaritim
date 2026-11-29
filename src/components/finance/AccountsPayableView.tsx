@@ -612,7 +612,7 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
           ${printExchangeRateNote ? `<div class="description"><b>Catatan kurs:</b> ${escapeHtml(printExchangeRateNote)}</div>` : ''}
           <div class="description"><b>Description:</b> ${escapeHtml(description)}</div>
           <div class="section-title">Rincian Pembayaran</div>
-          <table class="items"><thead><tr><th>No</th><th>JOB Number</th><th>${printVoucher.jobInfo === 'JOB_VESSEL' ? 'Vessel Name' : 'Customer'}</th><th>Item Service</th><th>Amount (${escapeHtml(printCurrency)})</th><th>VAT 11% (${escapeHtml(printCurrency)})</th><th>Total (${escapeHtml(printCurrency)})</th><th>Potongan PPh (${escapeHtml(printCurrency)})</th><th>Paid Amount (${escapeHtml(printCurrency)})</th></tr></thead><tbody>${items}</tbody></table>
+          <table class="items"><thead><tr><th>No</th><th>JOB Number</th><th>${printVoucher.jobInfo === 'JOB_VESSEL' ? 'Vessel Name' : 'Customer'}</th><th>Item Service</th><th>Amount (${escapeHtml(printCurrency)})</th><th>VAT (${escapeHtml(printCurrency)})</th><th>Total (${escapeHtml(printCurrency)})</th><th>Potongan PPh (${escapeHtml(printCurrency)})</th><th>Paid Amount (${escapeHtml(printCurrency)})</th></tr></thead><tbody>${items}</tbody></table>
           <div class="lower">
             <section class="bank"><div class="bank-title"><svg class="bank-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-6 9 6"/><path d="M4 10h16M5 10v9m4-9v9m6-9v9m4-9v9M3 21h18M2 19h20"/></svg><span>Remitting Bank</span></div>
               <div class="bank-line"><b>Bank</b><i>:</i><span>${escapeHtml(senderBank?.bankName || '-')}</span></div>

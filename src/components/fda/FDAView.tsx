@@ -189,12 +189,16 @@ export const FDAView: React.FC<FDAViewProps> = ({
   useEffect(() => {
     setDiscountAmount(Number(activeJob.fda?.discountAmount) || 0);
   }, [activeJob.jobId, activeJob.fda?.discountAmount]);
-  const [exchangeRateInput, setExchangeRateInput] = useState(() =>
+  const [exchangeRateInput, setExchangeRateInput] = useState(() => {
+    const savedRate = activeJob.fda?.exchangeRateUSDToIDR
+      || activeJob.quotation?.epda?.exchangeRateUSDToIDR;
+    return savedRate ? String(savedRate) : '';
+  });
+  const exchangeRateRef = useRef(
     activeJob.fda?.exchangeRateUSDToIDR
-      ? String(activeJob.fda.exchangeRateUSDToIDR)
-      : ''
+      || activeJob.quotation?.epda?.exchangeRateUSDToIDR
+      || 0,
   );
-  const exchangeRateRef = useRef(activeJob.fda?.exchangeRateUSDToIDR || 0);
   const [jobDateRange, setJobDateRange] = useState<InquiryDateRange>(() =>
     getLatestInquiryMonthRange(jobCalls.map((job) => job.inquiry?.date))
   );
@@ -396,15 +400,16 @@ export const FDAView: React.FC<FDAViewProps> = ({
   }, [activeJob.jobId, activeJob.fda?.currency, activeJob.fdaItems, activeJob.quotation?.epda?.currency, activeJob.currency]);
 
   useEffect(() => {
-    const savedRate = activeJob.fda?.exchangeRateUSDToIDR;
+    const savedRate = activeJob.fda?.exchangeRateUSDToIDR
+      || activeJob.quotation?.epda?.exchangeRateUSDToIDR;
     exchangeRateRef.current = savedRate || 0;
     setExchangeRateInput(savedRate ? String(savedRate) : '');
-  }, [activeJob.jobId]);
+  }, [activeJob.jobId, activeJob.fda?.exchangeRateUSDToIDR, activeJob.quotation?.epda?.exchangeRateUSDToIDR]);
 
   const hasValidExchangeRate = Number.isFinite(Number(exchangeRateInput)) && Number(exchangeRateInput) > 0;
   const effectiveExchangeRate = Number(exchangeRateInput) > 0
     ? Number(exchangeRateInput)
-    : activeJob.fda?.exchangeRateUSDToIDR || activeJob.exchangeRateUSDToIDR || 15800;
+    : activeJob.fda?.exchangeRateUSDToIDR || activeJob.quotation?.epda?.exchangeRateUSDToIDR || 0;
 
   // Form states for adding actual cost
   const [newActual, setNewActual] = useState({
@@ -787,7 +792,9 @@ export const FDAView: React.FC<FDAViewProps> = ({
   ).length;
   const normalizeGrandTotalToIDR = (job: JobCall) => {
     const currency = (job.fda?.currency || job.quotation?.epda?.currency || job.currency || 'IDR') as 'USD' | 'IDR';
-    const exchangeRate = Number(job.fda?.exchangeRateUSDToIDR || job.exchangeRateUSDToIDR || 15800);
+    const exchangeRate = Number(
+      job.fda?.exchangeRateUSDToIDR || job.quotation?.epda?.exchangeRateUSDToIDR || 0,
+    );
     const grandTotal = job.fda?.finalBilledToPrincipal
       ?? job.principalInvoice?.totalAmountUSD
       ?? job.principalInvoice?.totalAmountIDR
@@ -1461,8 +1468,8 @@ export const FDAView: React.FC<FDAViewProps> = ({
 
 
   const handleFinalizeFDA = () => {
-    if (viewCurrency === 'USD' && !hasValidExchangeRate) {
-      setMsg('Masukkan Kurs USD sebelum mengirim FDA dalam USD.');
+    if (!hasValidExchangeRate) {
+      setMsg('Masukkan Kurs USD sebelum mengirim FDA agar nilai invoice USD dan IDR dapat dihitung dengan benar.');
       setTimeout(() => setMsg(null), 4000);
       return;
     }
@@ -1905,7 +1912,7 @@ export const FDAView: React.FC<FDAViewProps> = ({
                 </button>
               </div>
               <label className="account-toolbar-panel account-rate-control flex h-16 items-center gap-2 rounded-xl border px-5 text-base">
-                <span>Kurs USD{viewCurrency === 'USD' && <span className="ml-1 text-rose-500">*</span>}</span>
+                <span>Kurs USD<span className="ml-1 text-rose-500">*</span></span>
                 <FormattedNumberInput
                   min={1}
                   maximumFractionDigits={4}
@@ -1917,7 +1924,7 @@ export const FDAView: React.FC<FDAViewProps> = ({
                   className="account-rate-input h-9 w-28 rounded-lg border px-3 text-right text-base"
                 />
               </label>
-              {viewCurrency === 'USD' && !hasValidExchangeRate && !isFDAReadOnly && <span role="status" className="basis-full text-right text-xs font-semibold text-rose-500">Kurs USD wajib diisi sebelum menambah item atau mengirim FDA.</span>}
+              {!hasValidExchangeRate && !isFDAReadOnly && <span role="status" className="basis-full text-right text-xs font-semibold text-rose-500">Kurs USD wajib diisi sebelum mengirim FDA. Kurs EPDA yang sudah dicatat dapat digunakan sebagai acuan dan disesuaikan.</span>}
               {isFDAApproved ? (
                 <span className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-100 px-3.5 py-2 text-xs font-bold text-blue-700">
                   <CheckCircle2 className="h-4 w-4" />
@@ -1931,8 +1938,8 @@ export const FDAView: React.FC<FDAViewProps> = ({
               ) : (
                 <button
                   type="button"
-                  disabled={viewCurrency === 'USD' && !hasValidExchangeRate}
-                  title={viewCurrency === 'USD' && !hasValidExchangeRate ? 'Masukkan Kurs USD terlebih dahulu.' : undefined}
+                  disabled={!hasValidExchangeRate}
+                  title={!hasValidExchangeRate ? 'Masukkan Kurs USD terlebih dahulu.' : undefined}
                   onClick={handleFinalizeFDA}
                   className="account-submit-button h-[54px] px-6 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-base font-bold flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -2598,8 +2605,8 @@ export const FDAView: React.FC<FDAViewProps> = ({
               <div className="pt-4 flex justify-end">
                 {!isFDAReadOnly && !isCrewOnlyFpdaReady && <button
                   type="button"
-                  disabled={viewCurrency === 'USD' && !hasValidExchangeRate}
-                  title={viewCurrency === 'USD' && !hasValidExchangeRate ? 'Masukkan Kurs USD terlebih dahulu.' : undefined}
+                  disabled={!hasValidExchangeRate}
+                  title={!hasValidExchangeRate ? 'Masukkan Kurs USD terlebih dahulu.' : undefined}
                   onClick={handleFinalizeFDA}
                   className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold shadow-lg shadow-cyan-900/30 transition flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50"
                 >

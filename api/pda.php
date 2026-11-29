@@ -837,6 +837,10 @@ try {
             $connection->rollBack();
             jsonResponse(['error' => 'PDA tidak dapat dikirim dengan status saat ini'], 409);
         }
+        if ($document['currency'] === 'USD' && (float) $document['exchange_rate'] <= 0) {
+            $connection->rollBack();
+            jsonResponse(['error' => 'Kurs USD wajib diisi sebelum PDA atau FPDA dikirim'], 422);
+        }
         $itemCount = $connection->prepare('SELECT COUNT(*) FROM pda_items WHERE job_id = :job_id AND pda_type = :pda_type');
         $itemCount->execute(['job_id' => $jobId, 'pda_type' => $pdaType]);
         if ((int) $itemCount->fetchColumn() < 1) {

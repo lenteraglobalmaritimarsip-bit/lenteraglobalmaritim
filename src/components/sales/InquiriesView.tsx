@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileQuestion,
   Plus,
@@ -164,6 +164,8 @@ export const InquiriesView: React.FC<InquiriesViewProps> = ({
   const [showCustomerModal, setShowCustomerModal] = useState(false);
   const [isSavingCustomer, setIsSavingCustomer] = useState(false);
   const [customerFormError, setCustomerFormError] = useState('');
+  const [newlyAddedVessels, setNewlyAddedVessels] = useState<Vessel[]>([]);
+  const [newlyAddedCustomers, setNewlyAddedCustomers] = useState<Customer[]>([]);
   const [newCustomer, setNewCustomer] = useState<Omit<Customer, 'id'>>({
     code: '',
     companyName: '',
@@ -260,8 +262,22 @@ export const InquiriesView: React.FC<InquiriesViewProps> = ({
     specialRequirements: '',
   });
 
-  const selectedVessel = vessels.find((v) => v.id === form.vesselId);
-  const selectedCustomer = customers.find((customer) => customer.id === form.customerId);
+  const availableVessels = useMemo(() => {
+    const vesselsById = new Map(vessels.map((vessel) => [vessel.id, vessel]));
+    newlyAddedVessels.forEach((vessel) => {
+      if (!vesselsById.has(vessel.id)) vesselsById.set(vessel.id, vessel);
+    });
+    return Array.from(vesselsById.values());
+  }, [newlyAddedVessels, vessels]);
+  const availableCustomers = useMemo(() => {
+    const customersById = new Map(customers.map((customer) => [customer.id, customer]));
+    newlyAddedCustomers.forEach((customer) => {
+      if (!customersById.has(customer.id)) customersById.set(customer.id, customer);
+    });
+    return Array.from(customersById.values());
+  }, [customers, newlyAddedCustomers]);
+  const selectedVessel = availableVessels.find((v) => v.id === form.vesselId);
+  const selectedCustomer = availableCustomers.find((customer) => customer.id === form.customerId);
   const selectedInquiryJob = jobCalls.find((job) => job.jobId === editingJobId);
   const inquiryCreatorName = selectedInquiryJob?.inquiry.createdByName || selectedInquiryJob?.inquiry.createdBy || currentUser.name;
   const inquiryCreator = users.find((user) => user.id === selectedInquiryJob?.inquiry.createdByUserId)
@@ -272,12 +288,14 @@ export const InquiriesView: React.FC<InquiriesViewProps> = ({
     if (datePicker?.showPicker) datePicker.showPicker();
     else datePicker?.click();
   };
-  const filteredInquiries = jobCalls.filter((job) => {
+  const filteredInquiries = useMemo(() => {
     const query = search.toLowerCase();
-    const matchesSearch = [job.vesselName, job.inquiry.inquiryNo, job.portName, job.customerName]
-      .some((value) => value.toLowerCase().includes(query));
-    return matchesSearch && isInquiryDateInRange(job.inquiry?.date, inquiryDateRange.from, inquiryDateRange.to);
-  }).sort((first, second) => second.jobId.localeCompare(first.jobId, undefined, { numeric: true }));
+    return jobCalls.filter((job) => {
+      const matchesSearch = [job.vesselName, job.inquiry.inquiryNo, job.portName, job.customerName]
+        .some((value) => value.toLowerCase().includes(query));
+      return matchesSearch && isInquiryDateInRange(job.inquiry?.date, inquiryDateRange.from, inquiryDateRange.to);
+    }).sort((first, second) => second.jobId.localeCompare(first.jobId, undefined, { numeric: true }));
+  }, [inquiryDateRange.from, inquiryDateRange.to, jobCalls, search]);
   const inquiryPageSize = 10;
   const inquiryPageCount = Math.max(1, Math.ceil(filteredInquiries.length / inquiryPageSize));
   const currentInquiryPage = Math.min(inquiryPage, inquiryPageCount);
@@ -311,9 +329,9 @@ export const InquiriesView: React.FC<InquiriesViewProps> = ({
       return;
     }
     setQuantityError('');
-    const vessel = vessels.find((v) => v.id === form.vesselId);
+    const vessel = availableVessels.find((v) => v.id === form.vesselId);
     const port = ports.find((p) => p.id === form.portId);
-    const customer = customers.find((c) => c.id === form.customerId);
+    const customer = availableCustomers.find((c) => c.id === form.customerId);
     if (!vessel || !port || !customer) {
       setMasterDataError('Data kapal, pelabuhan, atau customer tidak ditemukan di master data.');
       return;
@@ -449,6 +467,10 @@ export const InquiriesView: React.FC<InquiriesViewProps> = ({
     setVesselFormError('');
     try {
       const vessel = await db.addVessel({ ...newVessel, name });
+      setNewlyAddedVessels((currentVessels) => [
+        ...currentVessels.filter((item) => item.id !== vessel.id),
+        vessel,
+      ]);
       setForm((currentForm) => ({ ...currentForm, vesselId: vessel.id }));
       setMasterDataError('');
       setNewVessel({
@@ -501,6 +523,10 @@ export const InquiriesView: React.FC<InquiriesViewProps> = ({
         phone: newCustomer.phone.trim(),
         address: newCustomer.address.trim(),
       });
+      setNewlyAddedCustomers((currentCustomers) => [
+        ...currentCustomers.filter((item) => item.id !== customer.id),
+        customer,
+      ]);
       setForm((currentForm) => ({ ...currentForm, customerId: customer.id }));
       setMasterDataError('');
       setNewCustomer({
@@ -833,8 +859,9 @@ export const InquiriesView: React.FC<InquiriesViewProps> = ({
                   <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1">
                       <SearchableMasterSelect
+                        key={form.customerId || 'new-customer-select'}
                         value={form.customerId}
-                        options={customers.map((customer) => ({
+                        options={availableCustomers.map((customer) => ({
                           id: customer.id,
                           label: `${customer.companyName} (${customer.type})`,
                         }))}
@@ -885,8 +912,9 @@ export const InquiriesView: React.FC<InquiriesViewProps> = ({
                   <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1">
                       <SearchableMasterSelect
+                        key={form.vesselId || 'new-vessel-select'}
                         value={form.vesselId}
-                        options={vessels.map((vessel) => ({
+                        options={availableVessels.map((vessel) => ({
                           id: vessel.id,
                           label: `${vessel.name} (${vessel.vesselType})`,
                         }))}

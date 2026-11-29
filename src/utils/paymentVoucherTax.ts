@@ -1,6 +1,11 @@
 import { PaymentVoucherItem } from '../types';
 
 export const PAYMENT_VOUCHER_VAT_RATE = 0.11;
+export const PAYMENT_VOUCHER_VAT_RATES = [
+  { value: 0, label: 'Tidak ada' },
+  { value: PAYMENT_VOUCHER_VAT_RATE, label: '11%' },
+  { value: 0.011, label: '1,1%' },
+] as const;
 
 export const getPaymentVoucherPphRate = (item: Pick<PaymentVoucherItem, 'pphRate' | 'pph23Applied'>): number =>
   item.pphRate ?? (item.pph23Applied ? 0.02 : 0);

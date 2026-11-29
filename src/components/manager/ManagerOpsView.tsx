@@ -183,14 +183,14 @@ export const ManagerOpsView: React.FC<ManagerOpsViewProps> = ({
       || Math.max(0, (job.quotation?.epda?.totalAmount || 0) - (job.quotation?.epda?.discountAmount || 0))
       || 0;
     const currency = job.fda?.currency || job.currency || 'IDR';
-    const rate = job.fda?.exchangeRateUSDToIDR || job.exchangeRateUSDToIDR || 15800;
+    const rate = job.fda?.exchangeRateUSDToIDR || job.quotation?.epda?.exchangeRateUSDToIDR || 0;
     return sum + Math.round(currency === 'USD' ? billed * rate : billed);
   }, 0) + approvedFpdaTotalIDR;
   const totalOutstandingIDR = managerFinancialJobs.reduce((sum, job) => {
     if (isClosedJob(job)) return sum;
     const billed = job.fda?.finalBilledToPrincipal || job.principalInvoice?.totalAmountUSD || 0;
     const billedCurrency = job.fda?.currency || job.currency || 'IDR';
-    const rate = job.fda?.exchangeRateUSDToIDR || job.exchangeRateUSDToIDR || 15800;
+    const rate = job.fda?.exchangeRateUSDToIDR || job.quotation?.epda?.exchangeRateUSDToIDR || 0;
     const fpdaBilledIDR = approvedFpdaTotals
       .filter((fpda) => fpda.jobId === job.jobId)
       .reduce((total, fpda) => total + (fpda.currency === 'USD' ? fpda.total * fpda.exchangeRate : fpda.total), 0);
@@ -252,7 +252,7 @@ export const ManagerOpsView: React.FC<ManagerOpsViewProps> = ({
     if (job.managerApproval?.status !== 'APPROVED' || job.quotation?.epda?.status !== 'APPROVED') return sum;
     const amount = getEpdaGrandTotal(job);
     const currency = job.quotation?.epda?.currency || job.currency || 'IDR';
-    const rate = job.quotation.epda.exchangeRateUSDToIDR || job.exchangeRateUSDToIDR || 15800;
+    const rate = job.quotation.epda.exchangeRateUSDToIDR || 0;
     const normalizedAmount = currency === 'USD'
       ? Math.round((amount + Number.EPSILON) * 100) / 100
       : amount;
@@ -721,7 +721,7 @@ export const ManagerOpsView: React.FC<ManagerOpsViewProps> = ({
                     const fdaOpen = expandedQuoteDetail === fdaKey;
                     const closingOpen = expandedQuoteDetail === closingKey;
                     const closingCurrency = (job.fda?.currency || job.quotation?.epda?.currency || job.currency || 'IDR') as 'USD' | 'IDR';
-                    const closingRate = job.fda?.exchangeRateUSDToIDR || job.exchangeRateUSDToIDR || 15800;
+                    const closingRate = job.fda?.exchangeRateUSDToIDR || job.quotation?.epda?.exchangeRateUSDToIDR || 0;
                     const convertClosingAmount = (amount: number, currency?: 'USD' | 'IDR') => {
                       const sourceCurrency = currency || closingCurrency;
                       if (sourceCurrency === closingCurrency) return amount;

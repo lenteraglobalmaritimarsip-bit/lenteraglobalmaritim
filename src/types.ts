@@ -377,6 +377,7 @@ export interface PaymentVoucherItem {
   coaId?: string;
   amount: number;
   vatApplied: boolean;
+  vatRate?: number;
   vatAmount: number;
   total: number;
   pph23Applied: boolean;
@@ -758,7 +759,7 @@ export interface JobCall {
   customerId: string;
   customerName: string;
   currency: Currency;
-  exchangeRateUSDToIDR: number; // e.g. 15800
+  exchangeRateUSDToIDR: number; // 0 until an exchange rate is entered
   eta: string;
   etd: string;
   purposeOfCall: PurposeOfCall;

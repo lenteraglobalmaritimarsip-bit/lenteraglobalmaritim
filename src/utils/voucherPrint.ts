@@ -123,7 +123,7 @@ export const printPaymentVoucher = (voucher: PrintableVoucher): string | null =>
     <div class="brand-row"><div class="brand-wrap"><img class="logo" src="${logoUrl}" alt="LGM"><div><div class="brand">PT Lentera Global Maritim</div><div class="tag">Seamless Agent, Global Reach</div></div></div></div>
     <h2>REQUEST PAYMENT VOUCHER</h2>
     <table class="meta">${metaRows}</table>
-    <table class="items"><thead><tr><th>No</th><th>JOB Number</th>${jobInfo === 'JOB_VESSEL' ? '<th>FDA / FPDA Number</th>' : ''}${includeCustomerColumn ? `<th>${partyLabel}</th>` : ''}${includePortColumn ? '<th>Port</th>' : ''}<th>Item Service</th><th>Amount (${currency})</th><th>VAT 11% (${currency})</th><th>Total (${currency})</th><th>Potongan PPh (${currency})</th><th>Paid Amount (${currency})</th></tr></thead>
+    <table class="items"><thead><tr><th>No</th><th>JOB Number</th>${jobInfo === 'JOB_VESSEL' ? '<th>FDA / FPDA Number</th>' : ''}${includeCustomerColumn ? `<th>${partyLabel}</th>` : ''}${includePortColumn ? '<th>Port</th>' : ''}<th>Item Service</th><th>Amount (${currency})</th><th>VAT (${currency})</th><th>Total (${currency})</th><th>Potongan PPh (${currency})</th><th>Paid Amount (${currency})</th></tr></thead>
     <tbody>${bodyRows}</tbody></table>
     <table class="summary">
       <tr><td class="k">Total (${currency})</td><td class="r">${money(totalBeforePph, currency)}</td></tr>
