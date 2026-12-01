@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, ChevronDown, ChevronRight, Eye, Printer, Search, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronRight, Eye, Printer, Receipt, Search, X } from 'lucide-react';
 import { BankAccount, JobCall, PaymentVoucher, User } from '../../types';
 import { db } from '../../db/storage';
 import { dataApi } from '../../lib/dataApi';
@@ -10,7 +10,7 @@ import { androidNative, isAndroidApp } from '../../lib/androidNative';
 import { formatDateDisplay } from '../../utils/date';
 import { getPublicLogoUrl } from '../../utils/logo';
 import { getPaymentVoucherPaymentEvents } from '../../utils/paymentVoucherHistory';
-import { getPaymentVoucherPphLabel, getPaymentVoucherPphRate } from '../../utils/paymentVoucherTax';
+import { getPaymentVoucherPphLabel, getPaymentVoucherPphRate, getPaymentVoucherVatLabel, getPaymentVoucherVatRate } from '../../utils/paymentVoucherTax';
 import { DateInput } from '../shared/DateInput';
 import { FormattedNumberInput } from '../shared/FormattedNumberInput';
 
@@ -434,6 +434,58 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
     proofWindow.document.close();
   };
 
+  const openRequestAttachment = (voucher: PaymentVoucher) => {
+    const dataUrl = voucher.requestAttachmentDataUrl;
+    if (!dataUrl) {
+      setError(`Lampiran Request Payment untuk voucher ${voucher.requestNumber} belum diunggah.`);
+      return;
+    }
+    const match = /^data:application\/pdf;base64,([A-Za-z0-9+/]+={0,2})$/i.exec(dataUrl);
+    if (!match) {
+      setError('Format lampiran Request Payment tidak valid.');
+      return;
+    }
+    const safeRequestNumber = voucher.requestNumber.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const fileName = (voucher.requestAttachmentName || `request-payment-${safeRequestNumber}.pdf`).replace(/[\\/"<>:|?*]/g, '-');
+    if (isAndroidApp()) {
+      void androidNative.openFile(fileName, 'application/pdf', match[1]).catch((openError) => {
+        console.error('Android request attachment open failed:', openError);
+        setError(openError instanceof Error ? openError.message : 'Lampiran Request Payment gagal dibuka.');
+      });
+      return;
+    }
+    const attachmentWindow = window.open('', '_blank');
+    if (!attachmentWindow) {
+      setError('Tab lampiran diblokir browser. Izinkan pop-up untuk melihat dokumen.');
+      return;
+    }
+    const safeDataUrl = escapeHtml(dataUrl);
+    attachmentWindow.document.open();
+    attachmentWindow.document.write(`<!doctype html>
+      <html lang="id">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>Lampiran Request Payment ${escapeHtml(voucher.requestNumber)}</title>
+          <style>
+            *{box-sizing:border-box}body{margin:0;background:#0f172a;color:#f8fafc;font-family:Arial,sans-serif}
+            header{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 20px;background:#fff;color:#0f172a;box-shadow:0 2px 12px #0003}
+            h1{margin:0;font-size:16px}p{margin:5px 0 0;color:#64748b;font-size:12px}
+            a{display:inline-block;padding:10px 15px;border-radius:8px;background:#059669;color:#fff;font-size:13px;font-weight:700;text-decoration:none}
+            main{display:flex;justify-content:center;padding:24px}iframe{display:block;width:min(100%,1000px);height:calc(100vh - 110px);border:0;background:#fff}
+          </style>
+        </head>
+        <body>
+          <header>
+            <div><h1>Lampiran Request Payment</h1><p>${escapeHtml(voucher.requestNumber)} · ${escapeHtml(fileName)}</p></div>
+            <a href="${safeDataUrl}" download="${escapeHtml(fileName)}">Download</a>
+          </header>
+          <main><iframe src="${safeDataUrl}" title="Lampiran Request Payment ${escapeHtml(voucher.requestNumber)}"></iframe></main>
+        </body>
+      </html>`);
+    attachmentWindow.document.close();
+  };
+
   const openPaymentDatePicker = () => {
     paymentDatePickerRef.current?.showPicker?.();
     paymentDatePickerRef.current?.click();
@@ -524,10 +576,10 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
       <tr>
         <td class="center">${index + 1}</td>
         <td>${escapeHtml(item.jobNumber)}</td>
-        <td>${escapeHtml(item.customerName)}</td>
+        ${printVoucher.jobInfo === 'JOB_VESSEL' ? `<td>${escapeHtml(item.customerName)}</td>` : ''}
         <td>${escapeHtml(item.itemService)}</td>
         <td class="amount">${formatPrintAmount(item.amount)}</td>
-        <td class="amount">${formatPrintAmount(item.vatAmount)}</td>
+        <td class="amount">${escapeHtml(getPaymentVoucherVatLabel(getPaymentVoucherVatRate(item)))}<br />${formatPrintAmount(item.vatAmount)}</td>
         <td class="amount">${formatPrintAmount(item.total)}</td>
         <td class="amount">${getPaymentVoucherPphRate(item) ? `${escapeHtml(getPaymentVoucherPphLabel(getPaymentVoucherPphRate(item)))}<br />` : ''}${formatPrintAmount(item.pph23Amount)}</td>
         <td class="amount">${formatPrintAmount(item.paidAmount)}</td>
@@ -612,7 +664,7 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
           ${printExchangeRateNote ? `<div class="description"><b>Catatan kurs:</b> ${escapeHtml(printExchangeRateNote)}</div>` : ''}
           <div class="description"><b>Description:</b> ${escapeHtml(description)}</div>
           <div class="section-title">Rincian Pembayaran</div>
-          <table class="items"><thead><tr><th>No</th><th>JOB Number</th><th>${printVoucher.jobInfo === 'JOB_VESSEL' ? 'Vessel Name' : 'Customer'}</th><th>Item Service</th><th>Amount (${escapeHtml(printCurrency)})</th><th>VAT (${escapeHtml(printCurrency)})</th><th>Total (${escapeHtml(printCurrency)})</th><th>Potongan PPh (${escapeHtml(printCurrency)})</th><th>Paid Amount (${escapeHtml(printCurrency)})</th></tr></thead><tbody>${items}</tbody></table>
+          <table class="items"><thead><tr><th>No</th><th>JOB Number</th>${printVoucher.jobInfo === 'JOB_VESSEL' ? '<th>Vessel Name</th>' : ''}<th>Item Service</th><th>Amount (${escapeHtml(printCurrency)})</th><th>VAT (${escapeHtml(printCurrency)})</th><th>Total (${escapeHtml(printCurrency)})</th><th>Potongan PPh (${escapeHtml(printCurrency)})</th><th>Paid Amount (${escapeHtml(printCurrency)})</th></tr></thead><tbody>${items}</tbody></table>
           <div class="lower">
             <section class="bank"><div class="bank-title"><svg class="bank-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-6 9 6"/><path d="M4 10h16M5 10v9m4-9v9m6-9v9m4-9v9M3 21h18M2 19h20"/></svg><span>Remitting Bank</span></div>
               <div class="bank-line"><b>Bank</b><i>:</i><span>${escapeHtml(senderBank?.bankName || '-')}</span></div>
@@ -1228,16 +1280,27 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
                               </button>
                             </>
                           )}
+                          {voucher.requestAttachmentDataUrl && (
+                            <button
+                              type="button"
+                              title="Lihat lampiran Request Payment"
+                              aria-label={`Lihat lampiran Request Payment ${voucher.requestNumber}`}
+                              onClick={() => openRequestAttachment(voucher)}
+                              className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-700"
+                            >
+                              <Eye size={16} />
+                            </button>
+                          )}
                           {voucher.status === 'PAID' && (
                             <>
                               <button
                                 type="button"
-                                title={voucher.paymentProofDataUrl ? 'Lihat bukti pembayaran' : 'Bukti pembayaran belum diunggah'}
-                                aria-label={`Lihat bukti pembayaran ${voucher.requestNumber}`}
+                                title={voucher.paymentProofDataUrl ? 'Lihat bukti transfer' : 'Bukti pembayaran belum diunggah'}
+                                aria-label={`Lihat bukti transfer ${voucher.requestNumber}`}
                                 onClick={() => openPaymentProof(voucher)}
                                 className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-700"
                               >
-                                <Eye size={16} />
+                                <Receipt size={16} />
                               </button>
                             </>
                           )}

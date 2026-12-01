@@ -3,7 +3,7 @@ import { formatDateDisplay } from './date';
 import { getPublicLogoUrl } from './logo';
 import { isAndroidApp } from '../lib/androidNative';
 import { printHtmlDocument } from './printHtmlInFrame';
-import { getPaymentVoucherPphLabel } from './paymentVoucherTax';
+import { getPaymentVoucherPphLabel, getPaymentVoucherVatLabel, getPaymentVoucherVatRate } from './paymentVoucherTax';
 
 const escapeHtml = (value: unknown) => String(value ?? '')
   .replace(/&/g, '&amp;')
@@ -17,6 +17,22 @@ const money = (amount: number, currency: PaymentBatch['currency']) => new Intl.N
   currency,
   maximumFractionDigits: currency === 'IDR' ? 0 : 2,
 }).format(amount || 0);
+
+export const getLatestApprovedPaymentBatchPrintCorrection = (batch: PaymentBatch) =>
+  (batch.correctionRequests || [])
+    .filter((correction) => correction.status === 'APPROVED' && Boolean(correction.correctedPrintDate))
+    .reduce<NonNullable<PaymentBatch['correctionRequests']>[number] | null>(
+      (latest, correction) => !latest || correction.requestedAt > latest.requestedAt ? correction : latest,
+      null,
+    );
+
+export const getLatestApprovedPaymentBatchBankChargeCorrection = (batch: PaymentBatch) =>
+  (batch.correctionRequests || [])
+    .filter((correction) => correction.status === 'APPROVED' && correction.correctedBankCharge !== undefined)
+    .reduce<NonNullable<PaymentBatch['correctionRequests']>[number] | null>(
+      (latest, correction) => !latest || correction.requestedAt > latest.requestedAt ? correction : latest,
+      null,
+    );
 
 export const printPaymentBatchReceipt = (batch: PaymentBatch, paymentVouchers: PaymentVoucher[]): string | null => {
   const paymentVouchersById = new Map(paymentVouchers.map((voucher) => [voucher.id, voucher]));
@@ -39,6 +55,7 @@ export const printPaymentBatchReceipt = (batch: PaymentBatch, paymentVouchers: P
     return voucher.items.map((item) => {
       itemNumber += 1;
       const pphRate = item.pphRate ?? (item.pph23Applied ? 0.02 : 0);
+      const vatRate = getPaymentVoucherVatRate(item);
       const documentNumber = item.documentType && item.documentNumber
         ? `${item.documentType}: ${item.documentNumber}`
         : '-';
@@ -49,7 +66,7 @@ export const printPaymentBatchReceipt = (batch: PaymentBatch, paymentVouchers: P
         <td>${isVessel ? escapeHtml(documentNumber) : '-'}</td>
         <td>${escapeHtml(item.itemService)}</td>
         <td class="amount">${money(item.amount, batch.currency)}</td>
-        <td class="amount">${money(item.vatAmount, batch.currency)}</td>
+        <td class="amount">${escapeHtml(getPaymentVoucherVatLabel(vatRate))}<br />${money(item.vatAmount, batch.currency)}</td>
         <td class="amount">${money(item.total, batch.currency)}</td>
         <td class="amount">${pphRate ? `${escapeHtml(getPaymentVoucherPphLabel(pphRate))}<br />` : ''}${money(item.pph23Amount, batch.currency)}</td>
         <td class="amount strong">${money(item.paidAmount, batch.currency)}</td>
@@ -60,6 +77,13 @@ export const printPaymentBatchReceipt = (batch: PaymentBatch, paymentVouchers: P
   const batchReference = batch.batchNumber.startsWith('PV')
     ? batch.batchNumber
     : batch.allocations.find((allocation) => allocation.voucherNumber.startsWith('PV'))?.voucherNumber || batch.batchNumber;
+  const printCorrection = getLatestApprovedPaymentBatchPrintCorrection(batch);
+  const bankChargeCorrection = getLatestApprovedPaymentBatchBankChargeCorrection(batch);
+  const printedPaymentDate = printCorrection?.correctedPrintDate || batch.paymentDate;
+  const correctionApprovalNames = [...new Set([...(printCorrection?.decisions || []), ...(bankChargeCorrection?.decisions || [])]
+    .filter((decision) => decision.decision === 'APPROVED')
+    .map((decision) => decision.name)
+  )].join(', ');
   const title = `Payment Voucher - ${batchReference}`;
   const html = `<!doctype html>
     <html lang="id">
@@ -125,11 +149,12 @@ export const printPaymentBatchReceipt = (batch: PaymentBatch, paymentVouchers: P
         <h1>PAYMENT VOUCHER</h1>
         <div class="subtitle">Payment Batch · ${escapeHtml(batchReference)}</div>
         <table class="meta"><tbody>
-          <tr><td class="label">Tanggal Pembukuan</td><td class="value">${escapeHtml(formatDateDisplay(batch.paymentDate))}</td><td class="label">Vendor</td><td class="value">${escapeHtml(batch.vendorName)}</td></tr>
+          <tr><td class="label">${printCorrection ? 'Tanggal Transfer (Koreksi Cetak)' : 'Tanggal Pembukuan'}</td><td class="value">${escapeHtml(formatDateDisplay(printedPaymentDate))}</td><td class="label">Vendor</td><td class="value">${escapeHtml(batch.vendorName)}</td></tr>
           <tr><td class="label">Branch Finance</td><td class="value">${escapeHtml(batch.branchName)}</td><td class="label">Dibayarkan Kepada</td><td class="value">${escapeHtml(batch.paidTo)}</td></tr>
           <tr><td class="label">Mata Uang</td><td class="value">${escapeHtml(batch.currency)}</td><td class="label">Bank Tujuan</td><td class="value">${escapeHtml(batch.bankName)}</td></tr>
           <tr><td class="label">Referensi Transfer</td><td class="value">${escapeHtml(batch.bankTransferReference || '-')}</td><td class="label">Rekening Tujuan</td><td class="value">${escapeHtml(batch.accountNumber)}</td></tr>
           <tr><td class="label">Rekening Sumber</td><td class="value" colspan="3">${escapeHtml([batch.sourceBankName, batch.sourceAccountName, batch.sourceAccountNumber].filter(Boolean).join(' · ') || '-')}</td></tr>
+          ${printCorrection || bankChargeCorrection ? `<tr><td class="label">Disetujui Oleh</td><td class="value" colspan="3">${escapeHtml(correctionApprovalNames || '-')}</td></tr>` : ''}
         </tbody></table>
         <h2>Rincian Item Pembayaran</h2>
         <table class="items">
@@ -141,7 +166,7 @@ export const printPaymentBatchReceipt = (batch: PaymentBatch, paymentVouchers: P
           <tr><td>Bank Charge</td><td>${money(batch.bankCharge || 0, batch.currency)}</td></tr>
           <tr class="grand"><td>Total debit rekening sumber</td><td>${money(batch.totalAmount + (batch.bankCharge || 0), batch.currency)}</td></tr>
         </tbody></table>
-        <p class="note">Bank Charge merupakan biaya administrasi transfer dan tidak mengubah alokasi nominal masing-masing voucher.${batch.paymentProofName ? ` Bukti transfer terlampir: ${escapeHtml(batch.paymentProofName)}.` : ''}</p>
+        <p class="note">Bank Charge merupakan biaya administrasi transfer dan tidak mengubah alokasi nominal masing-masing voucher.${batch.paymentProofName ? ` Bukti transfer terlampir: ${escapeHtml(batch.paymentProofName)}.` : ''}${printCorrection ? ` Tanggal transaksi pembukuan tetap ${escapeHtml(formatDateDisplay(batch.paymentDate))}; koreksi tanggal hanya berlaku untuk dokumen cetak. Alasan: ${escapeHtml(printCorrection.reason)}.` : ''}${bankChargeCorrection ? ` Bank Charge pada batch dan sumber Accounting telah dikoreksi melalui approval menjadi ${escapeHtml(money(batch.bankCharge, batch.currency))}. Alasan: ${escapeHtml(bankChargeCorrection.reason)}.` : ''}</p>
         <table class="signatures"><thead><tr><th>Dibayar Oleh</th><th>Mengetahui Pembukuan</th></tr></thead><tbody>
           <tr class="name"><td>${escapeHtml(batch.paidBy || '-')}</td><td>${escapeHtml(batch.accountingSignerName || '-')}</td></tr>
         </tbody></table>

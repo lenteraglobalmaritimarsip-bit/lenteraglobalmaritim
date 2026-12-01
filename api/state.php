@@ -362,6 +362,292 @@ function validatePaymentVoucherBankCurrencies(array $newState, array $oldState):
     return null;
 }
 
+function paymentBatchCorrectionTargets(array $batch, array $vouchers, array $users): ?array
+{
+    $targets = [];
+    foreach ($batch['allocations'] ?? [] as $allocation) {
+        $voucherId = (string) ($allocation['voucherId'] ?? '');
+        $voucher = $vouchers[$voucherId] ?? null;
+        if ($voucher === null) return null;
+        $userId = trim((string) ($voucher['approvalTargetUserId'] ?? ''));
+        $role = trim((string) ($voucher['approvalTargetRole'] ?? ''));
+        $name = trim((string) ($voucher['approvalTargetName'] ?? ''));
+        if ($userId === '' || !in_array($role, ['MANAGER_OPS', 'DIRECTOR'], true) || $name === '') return null;
+        $user = $users[$userId] ?? null;
+        if ($user === null || ($user['status'] ?? '') !== 'ACTIVE'
+            || ($user['role'] ?? '') !== $role || trim((string) ($user['name'] ?? '')) !== $name) {
+            return null;
+        }
+        $targets[$userId] = ['userId' => $userId, 'role' => $role, 'name' => $name];
+    }
+    ksort($targets, SORT_STRING);
+    return $targets ? array_values($targets) : null;
+}
+
+function validPaymentBatchCorrectionDate(mixed $value): bool
+{
+    if (!is_string($value) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $parts)) return false;
+    return checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]);
+}
+
+function paymentBatchChargeAccountingJournalExists(string $batchId): bool
+{
+    $columns = tableColumns(db(), 'accounting_journals');
+    if ($columns === null || !in_array('source_type', $columns, true) || !in_array('source_key', $columns, true)) return false;
+    $statement = db()->prepare(
+        "SELECT 1 FROM accounting_journals WHERE source_type = 'PAYABLE' AND source_key = :source_key LIMIT 1"
+    );
+    $statement->execute(['source_key' => 'PAYMENT-BATCH:' . $batchId . ':BANK-CHARGE']);
+    return (bool) $statement->fetchColumn();
+}
+
+function paymentBatchCorrectionPrintDate(array $corrections, string $fallback): string
+{
+    $latest = null;
+    foreach ($corrections as $correction) {
+        if (($correction['status'] ?? '') !== 'APPROVED' || empty($correction['correctedPrintDate'])) continue;
+        if ($latest === null || (string) ($correction['requestedAt'] ?? '') > (string) ($latest['requestedAt'] ?? '')) {
+            $latest = $correction;
+        }
+    }
+    return (string) ($latest['correctedPrintDate'] ?? $fallback);
+}
+
+function validatePaymentBatchCorrections(array $newState, array $oldState, array $actor): ?string
+{
+    $oldBatches = [];
+    foreach ($oldState['paymentBatches'] ?? [] as $batch) {
+        if (isset($batch['id'])) $oldBatches[(string) $batch['id']] = $batch;
+    }
+    $vouchers = [];
+    foreach ($oldState['paymentVouchers'] ?? [] as $voucher) {
+        if (isset($voucher['id'])) $vouchers[(string) $voucher['id']] = $voucher;
+    }
+    $users = [];
+    foreach ($oldState['users'] ?? [] as $user) {
+        if (isset($user['id'])) $users[(string) $user['id']] = $user;
+    }
+    $knownCorrectionIds = [];
+    foreach ($oldBatches as $batch) {
+        foreach ($batch['correctionRequests'] ?? [] as $correction) {
+            $knownCorrectionIds[(string) ($correction['id'] ?? '')] = true;
+        }
+    }
+    $correctionChanges = 0;
+
+    foreach ($newState['paymentBatches'] ?? [] as $batch) {
+        $batchId = (string) ($batch['id'] ?? '');
+        $oldBatch = $oldBatches[$batchId] ?? null;
+        $oldRequests = is_array($oldBatch['correctionRequests'] ?? null) ? $oldBatch['correctionRequests'] : [];
+        $newRequests = $batch['correctionRequests'] ?? [];
+        if (!is_array($newRequests)) return 'Riwayat koreksi Payment Batch tidak valid.';
+        if ($oldBatch === null) {
+            if ($newRequests) return 'Koreksi hanya dapat diajukan pada Payment Batch yang sudah tersimpan.';
+            continue;
+        }
+        if (sameJsonValue($oldRequests, $newRequests)) continue;
+        $correctionChanges++;
+        if ($correctionChanges > 1) return 'Proses satu permintaan atau keputusan koreksi pada satu waktu.';
+        $batchColumns = tableColumns(db(), 'payment_batches') ?? [];
+        if (!in_array('correction_requests', $batchColumns, true)
+            || !in_array('bank_charge_exchange_rate_usd_to_idr', $batchColumns, true)) {
+            return 'Terapkan migration koreksi Payment Batch dan bank charge exchange rate sebelum menggunakan koreksi.';
+        }
+        if (count($newRequests) < count($oldRequests)) return 'Riwayat koreksi Payment Batch tidak dapat dihapus.';
+        foreach ($oldRequests as $index => $oldCorrection) {
+            if (!isset($newRequests[$index]) || !sameJsonValue($oldCorrection, $newRequests[$index])) {
+                return 'Riwayat koreksi Payment Batch yang sudah tersimpan tidak dapat diubah.';
+            }
+        }
+
+        $isNewRequest = count($newRequests) === count($oldRequests) + 1
+            && ($actor['role'] ?? '') === 'FINANCE';
+        if ($isNewRequest) {
+            foreach ($oldRequests as $existingCorrection) {
+                if (($existingCorrection['status'] ?? '') === 'PENDING') {
+                    return 'Selesaikan atau tunggu keputusan koreksi sebelumnya sebelum mengajukan koreksi baru.';
+                }
+            }
+            $correction = $newRequests[array_key_last($newRequests)];
+            $correctionId = trim((string) ($correction['id'] ?? ''));
+            $reason = trim((string) ($correction['reason'] ?? ''));
+            $requesterId = trim((string) ($correction['requestedByUserId'] ?? ''));
+            $requesterName = trim((string) ($correction['requestedBy'] ?? ''));
+            $requestedAt = trim((string) ($correction['requestedAt'] ?? ''));
+            if ($correctionId === '' || isset($knownCorrectionIds[$correctionId])) return 'ID koreksi Payment Batch tidak valid atau sudah digunakan.';
+            $knownCorrectionIds[$correctionId] = true;
+            $correctedPrintDate = trim((string) ($correction['correctedPrintDate'] ?? ''));
+            if ($correctedPrintDate !== ''
+                && (!validPaymentBatchCorrectionDate($correctedPrintDate)
+                    || $correctedPrintDate === paymentBatchCorrectionPrintDate($oldRequests, (string) ($oldBatch['paymentDate'] ?? '')))) {
+                return 'Tanggal koreksi dokumen harus valid dan berbeda dari tanggal cetak yang berlaku.';
+            }
+            $hasBankChargeCorrection = array_key_exists('correctedBankCharge', $correction);
+            $correctedBankCharge = $hasBankChargeCorrection ? $correction['correctedBankCharge'] : null;
+            $currentBankCharge = round((float) ($oldBatch['bankCharge'] ?? 0), 2);
+            $currentBankChargeRate = (float) ($oldBatch['bankChargeExchangeRateUSDToIDR'] ?? 0);
+            $correctedBankChargeRate = (float) ($correction['bankChargeExchangeRateUSDToIDR'] ?? 0);
+            if ($hasBankChargeCorrection) {
+                if (!is_numeric($correctedBankCharge) || !is_finite((float) $correctedBankCharge) || (float) $correctedBankCharge < 0
+                    || round((float) $correctedBankCharge, 2) !== (float) $correctedBankCharge) {
+                    return 'Bank Charge koreksi harus berupa angka nol atau lebih, maksimal dua desimal.';
+                }
+                if (!is_numeric($correction['bankChargeExchangeRateUSDToIDR'] ?? null)
+                    || !is_finite($correctedBankChargeRate) || $correctedBankChargeRate <= 0) {
+                    return 'Kurs pembukuan untuk Bank Charge harus valid dan lebih besar dari nol.';
+                }
+                if (($oldBatch['currency'] ?? '') !== 'USD' && $correctedBankChargeRate !== 1.0) {
+                    return 'Kurs Bank Charge IDR harus bernilai 1.';
+                }
+                $chargeChanged = round((float) $correctedBankCharge, 2) !== $currentBankCharge
+                    || $correctedBankChargeRate !== $currentBankChargeRate;
+                if (!$chargeChanged) return 'Bank Charge atau kurs koreksi harus berbeda dari nilai batch saat ini.';
+                if (paymentBatchChargeAccountingJournalExists($batchId)) {
+                    return 'Bank Charge batch ini sudah memiliki draft atau jurnal Accounting. Selesaikan koreksi jurnal di Accounting sebelum mengajukan koreksi batch.';
+                }
+            }
+            if ($correctedPrintDate === '' && !$hasBankChargeCorrection) {
+                return 'Permintaan koreksi harus memuat tanggal cetak dan/atau Bank Charge.';
+            }
+            if ($reason === '' || strlen($reason) > 1000) return 'Alasan koreksi wajib diisi dan maksimal 1000 karakter.';
+            if ($requesterId === '' || $requesterId !== (string) ($actor['id'] ?? '')
+                || $requesterName !== trim((string) ($actor['name'] ?? ''))
+                || $requestedAt === '' || strtotime($requestedAt) === false
+                || ($correction['status'] ?? '') !== 'PENDING'
+                || !empty($correction['decisions']) || !empty($correction['resolvedAt'])) {
+                return 'Identitas pengaju atau status permintaan koreksi tidak valid.';
+            }
+            if (round((float) ($batch['bankCharge'] ?? 0), 2) !== $currentBankCharge
+                || (float) ($batch['bankChargeExchangeRateUSDToIDR'] ?? 0) !== $currentBankChargeRate) {
+                return 'Bank Charge hanya dapat berubah setelah seluruh pejabat menyetujui koreksi.';
+            }
+            $actorBranchId = branchIdKey((string) ($actor['branch_id'] ?? ''));
+            $batchBranchId = branchIdKey((string) ($oldBatch['branchId'] ?? ''));
+            $sameBranch = $actorBranchId !== '' && $batchBranchId !== ''
+                ? $actorBranchId === $batchBranchId
+                : branchNameKey((string) ($actor['branch_name'] ?? $actor['branch'] ?? ''))
+                    === branchNameKey((string) ($oldBatch['branchName'] ?? ''));
+            if (!$sameBranch && !isJktFinanceActor($actor)) {
+                return 'Finance hanya dapat mengajukan koreksi untuk Payment Batch branch sendiri.';
+            }
+            foreach ($oldBatch['allocations'] ?? [] as $allocation) {
+                $voucher = $vouchers[(string) ($allocation['voucherId'] ?? '')] ?? null;
+                if ($voucher === null || ($voucher['status'] ?? '') !== 'PAID'
+                    || (string) ($voucher['paymentBatchId'] ?? '') !== $batchId) {
+                    return 'Koreksi hanya tersedia untuk batch yang seluruh vouchernya tetap berstatus PAID.';
+                }
+            }
+            $targets = paymentBatchCorrectionTargets($oldBatch, $vouchers, $users);
+            if ($targets === null || !sameJsonValue($targets, $correction['requiredApprovers'] ?? null)) {
+                return 'Pejabat approval koreksi harus sesuai dengan approver yang ditunjuk pada setiap voucher.';
+            }
+            continue;
+        }
+
+        if (count($newRequests) !== count($oldRequests)
+            || !in_array(($actor['role'] ?? ''), ['MANAGER_OPS', 'DIRECTOR'], true)) {
+            return 'Perubahan koreksi hanya dapat berupa permintaan Finance baru atau keputusan approver yang ditunjuk.';
+        }
+        $changedIndex = null;
+        foreach ($oldRequests as $index => $oldCorrection) {
+            if (!sameJsonValue($oldCorrection, $newRequests[$index])) {
+                if ($changedIndex !== null) return 'Satu permintaan koreksi diproses pada satu waktu.';
+                $changedIndex = $index;
+            }
+        }
+        if ($changedIndex === null) return 'Perubahan koreksi tidak valid.';
+        $oldCorrection = $oldRequests[$changedIndex];
+        $correction = $newRequests[$changedIndex];
+        if (($oldCorrection['status'] ?? '') !== 'PENDING'
+            || ($correction['id'] ?? '') !== ($oldCorrection['id'] ?? '')) {
+            return 'Koreksi ini tidak lagi menunggu approval.';
+        }
+        $targets = paymentBatchCorrectionTargets($oldBatch, $vouchers, $users);
+        if ($targets === null || !sameJsonValue($targets, $oldCorrection['requiredApprovers'] ?? null)) {
+            return 'Daftar pejabat approval koreksi tidak sesuai dengan voucher batch.';
+        }
+        $oldDecisions = $oldCorrection['decisions'] ?? [];
+        $newDecisions = $correction['decisions'] ?? [];
+        if (!is_array($oldDecisions) || !is_array($newDecisions)
+            || count($newDecisions) !== count($oldDecisions) + 1) {
+            return 'Keputusan approval koreksi tidak valid.';
+        }
+        foreach ($oldDecisions as $index => $oldDecision) {
+            if (!isset($newDecisions[$index]) || !sameJsonValue($oldDecision, $newDecisions[$index])) {
+                return 'Keputusan approval koreksi yang sudah dicatat tidak dapat diubah.';
+            }
+        }
+        $decision = $newDecisions[array_key_last($newDecisions)];
+        $target = null;
+        foreach ($targets as $candidate) {
+            if ($candidate['userId'] === (string) ($actor['id'] ?? '')
+                && $candidate['role'] === (string) ($actor['role'] ?? '')) {
+                $target = $candidate;
+                break;
+            }
+        }
+        foreach ($oldDecisions as $oldDecision) {
+            if (($oldDecision['userId'] ?? '') === (string) ($actor['id'] ?? '')) {
+                return 'Pejabat ini sudah memberikan keputusan untuk koreksi tersebut.';
+            }
+        }
+        $decisionType = (string) ($decision['decision'] ?? '');
+        $note = trim((string) ($decision['note'] ?? ''));
+        $decidedAt = trim((string) ($decision['decidedAt'] ?? ''));
+        if ($target === null || ($decision['userId'] ?? '') !== $target['userId']
+            || ($decision['role'] ?? '') !== $target['role'] || ($decision['name'] ?? '') !== $target['name']
+            || !in_array($decisionType, ['APPROVED', 'REJECTED'], true)
+            || ($decisionType === 'REJECTED' && ($note === '' || strlen($note) > 1000))
+            || $decidedAt === '' || strtotime($decidedAt) === false) {
+            return 'Keputusan koreksi hanya dapat diberikan pejabat yang ditunjuk, dengan alasan penolakan jika ditolak.';
+        }
+        $oldStatic = $oldCorrection;
+        $newStatic = $correction;
+        foreach (['decisions', 'status', 'resolvedAt'] as $field) {
+            unset($oldStatic[$field], $newStatic[$field]);
+        }
+        if (!sameJsonValue($oldStatic, $newStatic)) return 'Pejabat approval hanya dapat menambahkan keputusan pada permintaan koreksi.';
+
+        $expectedStatus = 'PENDING';
+        $isRejected = $decisionType === 'REJECTED';
+        foreach ($newDecisions as $entry) {
+            if (($entry['decision'] ?? '') === 'REJECTED') $isRejected = true;
+        }
+        if ($isRejected) {
+            $expectedStatus = 'REJECTED';
+        } elseif (count($newDecisions) === count($targets)) {
+            $expectedStatus = 'APPROVED';
+            foreach ($newDecisions as $entry) {
+                if (($entry['decision'] ?? '') !== 'APPROVED') $expectedStatus = 'PENDING';
+            }
+        }
+        if (($correction['status'] ?? '') !== $expectedStatus) {
+            return 'Status koreksi tidak sesuai dengan seluruh keputusan pejabat approver.';
+        }
+        $correctedBankCharge = $correction['correctedBankCharge'] ?? null;
+        $oldBankCharge = round((float) ($oldBatch['bankCharge'] ?? 0), 2);
+        $incomingBankCharge = round((float) ($batch['bankCharge'] ?? 0), 2);
+        $oldBankChargeRate = (float) ($oldBatch['bankChargeExchangeRateUSDToIDR'] ?? 0);
+        $incomingBankChargeRate = (float) ($batch['bankChargeExchangeRateUSDToIDR'] ?? 0);
+        if ($expectedStatus === 'APPROVED' && $correctedBankCharge !== null) {
+            if ($incomingBankCharge !== round((float) $correctedBankCharge, 2)
+                || $incomingBankChargeRate !== (float) ($correction['bankChargeExchangeRateUSDToIDR'] ?? 0)) {
+                return 'Bank Charge batch harus sama dengan nilai yang disetujui seluruh pejabat.';
+            }
+            if (paymentBatchChargeAccountingJournalExists($batchId)) {
+                return 'Bank Charge sudah memiliki draft atau jurnal Accounting. Selesaikan koreksi jurnal di Accounting terlebih dahulu.';
+            }
+        } elseif ($incomingBankCharge !== $oldBankCharge || $incomingBankChargeRate !== $oldBankChargeRate) {
+            return 'Bank Charge hanya dapat berubah setelah seluruh pejabat menyetujui koreksi.';
+        }
+        $resolvedAt = trim((string) ($correction['resolvedAt'] ?? ''));
+        if ($expectedStatus === 'PENDING' ? $resolvedAt !== '' : ($resolvedAt === '' || strtotime($resolvedAt) === false)) {
+            return 'Waktu penyelesaian koreksi tidak valid.';
+        }
+    }
+    return null;
+}
+
 function validatePaymentBatches(array $newState, array $oldState, array $actor): ?string
 {
     $oldBatches = [];
@@ -408,12 +694,28 @@ function validatePaymentBatches(array $newState, array $oldState, array $actor):
         if (isset($oldBatches[$id])) {
             $storedBatch = $oldBatches[$id];
             $incomingBatch = $batch;
-            if ((float) ($storedBatch['bankCharge'] ?? 0) === 0.0 && (float) ($incomingBatch['bankCharge'] ?? 0) === 0.0) {
-                unset($storedBatch['bankCharge'], $incomingBatch['bankCharge']);
+            $oldCorrections = $storedBatch['correctionRequests'] ?? [];
+            $newCorrections = $incomingBatch['correctionRequests'] ?? [];
+            $approvedChargeCorrection = false;
+            foreach ($newCorrections as $correction) {
+                if (($correction['status'] ?? '') !== 'APPROVED' || !array_key_exists('correctedBankCharge', $correction)) continue;
+                foreach ($oldCorrections as $oldCorrection) {
+                    if (($oldCorrection['id'] ?? '') === ($correction['id'] ?? '')
+                        && ($oldCorrection['status'] ?? '') === 'PENDING') {
+                        $approvedChargeCorrection = true;
+                        break 2;
+                    }
+                }
             }
-            if (json_encode($storedBatch) !== json_encode($incomingBatch)) return 'Payment Batch yang sudah tersimpan tidak dapat diubah atau dihapus.';
+            unset($storedBatch['correctionRequests'], $incomingBatch['correctionRequests']);
+            if ($approvedChargeCorrection) {
+                unset($storedBatch['bankCharge'], $incomingBatch['bankCharge']);
+                unset($storedBatch['bankChargeExchangeRateUSDToIDR'], $incomingBatch['bankChargeExchangeRateUSDToIDR']);
+            }
+            if (!sameJsonValue($storedBatch, $incomingBatch)) return 'Data transaksi Payment Batch tidak dapat diubah setelah pembayaran; ajukan koreksi yang disetujui.';
             continue;
         }
+        if (!empty($batch['correctionRequests'])) return 'Koreksi tidak dapat ditambahkan saat membuat Payment Batch.';
         if (($actor['role'] ?? '') !== 'FINANCE') return 'Hanya Finance yang dapat membuat Payment Batch.';
         if (isset($usedBatchNumbers[$batchNumber])) return 'Referensi Payment Batch tidak boleh digunakan lebih dari satu kali.';
         if (!preg_match('/^PV[A-Z0-9]+-\d+-\d{4}$/', $batchNumber)) return 'Payment Batch harus menggunakan satu nomor PV yang valid.';
@@ -433,6 +735,15 @@ function validatePaymentBatches(array $newState, array $oldState, array $actor):
         $bankCharge = $batch['bankCharge'] ?? 0;
         if (!is_numeric($bankCharge) || !is_finite((float) $bankCharge) || (float) $bankCharge < 0) {
             return 'Bank Charge Payment Batch harus berupa angka nol atau lebih.';
+        }
+        $bankChargeExchangeRateValue = $batch['bankChargeExchangeRateUSDToIDR'] ?? 0;
+        $bankChargeExchangeRate = is_numeric($bankChargeExchangeRateValue) ? (float) $bankChargeExchangeRateValue : NAN;
+        if (!is_finite($bankChargeExchangeRate) || $bankChargeExchangeRate < 0) {
+            return 'Kurs Bank Charge Payment Batch tidak valid.';
+        }
+        if (($batch['currency'] ?? '') === 'USD' && (float) $bankCharge > 0
+            && (!is_finite($bankChargeExchangeRate) || $bankChargeExchangeRate <= 0)) {
+            return 'Kurs USD/IDR wajib tersedia untuk Bank Charge Payment Batch bermata uang USD.';
         }
         $accountId = trim((string) ($batch['paidFromBankAccountId'] ?? ''));
         $account = $accounts[$accountId] ?? null;
@@ -940,6 +1251,15 @@ function validPaymentProofDataUrl(?string $dataUrl): bool
     return $matches[1] !== 'application/pdf' || substr($fileBytes, 0, 5) === '%PDF-';
 }
 
+function validPaymentRequestAttachmentDataUrl(?string $dataUrl): bool
+{
+    if ($dataUrl === null || $dataUrl === '') return true;
+    if (!preg_match('/^data:application\/pdf;base64,([A-Za-z0-9+\/]+={0,2})$/', $dataUrl, $matches)) return false;
+    $fileBytes = base64_decode($matches[1], true);
+    if ($fileBytes === false || strlen($fileBytes) > 1024 * 1024 || substr($fileBytes, 0, 5) !== '%PDF-') return false;
+    return (new finfo(FILEINFO_MIME_TYPE))->buffer($fileBytes) === 'application/pdf';
+}
+
 function immutableReceiptFields(array $receipt): array
 {
     unset($receipt['receivedDate'], $receipt['amount'], $receipt['bankRemark']);
@@ -1180,6 +1500,17 @@ try {
         if (!validPaymentProofDataUrl($voucher['paymentProofDataUrl'] ?? null)) {
             jsonResponse(['error' => 'Payment proof must be a valid JPG, PNG, or PDF file no larger than 1 MB'], 400);
         }
+        $attachmentName = $voucher['requestAttachmentName'] ?? '';
+        $attachmentDataUrl = $voucher['requestAttachmentDataUrl'] ?? null;
+        if (!is_string($attachmentName)
+            || strlen($attachmentName) > 255
+            || preg_match('/[\x00-\x1F\x7F]/', $attachmentName)
+            || ($attachmentName !== '' && !preg_match('/\.pdf$/i', $attachmentName))
+            || ($attachmentDataUrl !== null && !is_string($attachmentDataUrl))
+            || !validPaymentRequestAttachmentDataUrl($attachmentDataUrl)
+            || (($attachmentName === '') !== ($attachmentDataUrl === null || $attachmentDataUrl === ''))) {
+            jsonResponse(['error' => 'Lampiran Request Payment harus berupa PDF valid maksimal 1 MB dan memiliki nama file.'], 400);
+        }
     }
     foreach ($state['paymentBatches'] ?? [] as $batch) {
         $proofDataUrl = $batch['paymentProofDataUrl'] ?? null;
@@ -1410,6 +1741,30 @@ try {
     foreach ($state['paymentVouchers'] ?? [] as $voucher) {
         $voucherId = (string) ($voucher['id'] ?? '');
         $oldVoucher = $oldPaymentVouchers[$voucherId] ?? [];
+        $oldAttachmentName = (string) ($oldVoucher['requestAttachmentName'] ?? '');
+        $newAttachmentName = (string) ($voucher['requestAttachmentName'] ?? '');
+        $oldAttachmentDataUrl = (string) ($oldVoucher['requestAttachmentDataUrl'] ?? '');
+        $newAttachmentDataUrl = (string) ($voucher['requestAttachmentDataUrl'] ?? '');
+        if ($oldAttachmentName !== $newAttachmentName || $oldAttachmentDataUrl !== $newAttachmentDataUrl) {
+            $requesterId = (string) ($voucher['requestByUserId'] ?? '');
+            $actorId = (string) ($actor['id'] ?? '');
+            if ($oldVoucher === []) {
+                if ($newAttachmentDataUrl !== '' && ($requesterId === '' || $requesterId !== $actorId)) {
+                    $pdo->query("SELECT RELEASE_LOCK('maritimport_app_state')");
+                    jsonResponse(['error' => 'Lampiran hanya dapat diunggah oleh pembuat Request Payment.'], 403);
+                }
+            } else {
+                $isRejectedResubmission = ($oldVoucher['status'] ?? '') === 'REJECTED'
+                    && ($voucher['status'] ?? '') === 'PENDING_MANAGER'
+                    && $requesterId !== ''
+                    && $requesterId === (string) ($oldVoucher['requestByUserId'] ?? '')
+                    && $requesterId === $actorId;
+                if (!$isRejectedResubmission) {
+                    $pdo->query("SELECT RELEASE_LOCK('maritimport_app_state')");
+                    jsonResponse(['error' => 'Lampiran voucher hanya dapat diperbarui saat pembuat mengajukan ulang voucher yang ditolak.'], 403);
+                }
+            }
+        }
         $newlyPaid = ($voucher['status'] ?? '') === 'PAID' && ($oldVoucher['status'] ?? '') !== 'PAID';
         if ($newlyPaid) {
             if (($voucher['currency'] ?? 'IDR') === 'USD' && (float) ($voucher['exchangeRateUSDToIDR'] ?? 0) <= 0) {
@@ -1471,6 +1826,11 @@ try {
     if ($paymentHistoryError !== null) {
         $pdo->query("SELECT RELEASE_LOCK('maritimport_app_state')");
         jsonResponse(['error' => $paymentHistoryError], 403);
+    }
+    $paymentBatchCorrectionError = validatePaymentBatchCorrections($state, $before, $actor);
+    if ($paymentBatchCorrectionError !== null) {
+        $pdo->query("SELECT RELEASE_LOCK('maritimport_app_state')");
+        jsonResponse(['error' => $paymentBatchCorrectionError], 403);
     }
     $paymentBatchError = validatePaymentBatches($state, $before, $actor);
     if ($paymentBatchError !== null) {
@@ -1858,6 +2218,52 @@ try {
                     'entityId' => (string) ($batch['id'] ?? ''),
                     'description' => 'Finance membayar ' . count($batch['allocations'] ?? [])
                         . ' voucher melalui Payment Batch mulai PV ' . (string) ($batch['batchNumber'] ?? ''),
+                ]);
+            }
+        }
+        $oldBatchesById = [];
+        foreach ($before['paymentBatches'] ?? [] as $batch) {
+            $oldBatchesById[(string) ($batch['id'] ?? '')] = $batch;
+        }
+        foreach ($state['paymentBatches'] ?? [] as $batch) {
+            $batchId = (string) ($batch['id'] ?? '');
+            $oldCorrections = [];
+            foreach ($oldBatchesById[$batchId]['correctionRequests'] ?? [] as $correction) {
+                $oldCorrections[(string) ($correction['id'] ?? '')] = $correction;
+            }
+            foreach ($batch['correctionRequests'] ?? [] as $correction) {
+                $correctionId = (string) ($correction['id'] ?? '');
+                $oldCorrection = $oldCorrections[$correctionId] ?? null;
+                $decisions = is_array($correction['decisions'] ?? null) ? $correction['decisions'] : [];
+                $lastDecision = $decisions ? $decisions[array_key_last($decisions)] : [];
+                $action = $oldCorrection === null ? 'REQUEST' : (($lastDecision['decision'] ?? '') === 'APPROVED' ? 'APPROVE' : 'REJECT');
+                if ($oldCorrection !== null && count($correction['decisions'] ?? []) === count($oldCorrection['decisions'] ?? [])) continue;
+                array_unshift($state['auditLogs'], [
+                    'id' => 'AUD-' . bin2hex(random_bytes(12)),
+                    'timestamp' => gmdate('c'),
+                    'actorId' => $actor['id'] ?? null,
+                    'actorName' => $actor['name'],
+                    'role' => $actor['role'],
+                    'action' => $action,
+                    'entity' => 'PAYMENT_BATCH_CORRECTION',
+                    'entityId' => $correctionId,
+                    'description' => $oldCorrection === null
+                        ? 'Finance meminta koreksi Payment Batch ' . (string) ($batch['batchNumber'] ?? '')
+                            . (!empty($correction['correctedPrintDate'])
+                                ? ' untuk tanggal cetak ' . (string) $correction['correctedPrintDate']
+                                : '')
+                            . (array_key_exists('correctedBankCharge', $correction)
+                                ? ' dan Bank Charge menjadi ' . (string) $correction['correctedBankCharge'] . ' ' . (string) ($batch['currency'] ?? '')
+                                : '')
+                            . '. Alasan: ' . trim((string) ($correction['reason'] ?? ''))
+                        : 'Pejabat yang ditunjuk ' . ($action === 'APPROVE' ? 'menyetujui' : 'menolak')
+                            . ' koreksi Payment Batch ' . (string) ($batch['batchNumber'] ?? '') . '.'
+                            . (($correction['status'] ?? '') === 'APPROVED' && array_key_exists('correctedBankCharge', $correction)
+                                ? ' Bank Charge dikoreksi menjadi ' . (string) $correction['correctedBankCharge'] . ' ' . (string) ($batch['currency'] ?? '') . '.'
+                                : '')
+                            . (($lastDecision['note'] ?? '') !== ''
+                                ? ' Catatan: ' . trim((string) $lastDecision['note'])
+                                : ''),
                 ]);
             }
         }

@@ -297,6 +297,8 @@ CREATE TABLE payment_vouchers (
   payment_other_expenses_coa_id VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NULL,
   payment_total_amount DECIMAL(30,2) NOT NULL DEFAULT 0,
   payment_proof_data_url LONGTEXT,
+  request_attachment_name VARCHAR(255) NOT NULL DEFAULT '',
+  request_attachment_data_url LONGTEXT,
   payment_history JSON NULL,
   payment_journal_lines JSON NULL,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -371,7 +373,9 @@ CREATE TABLE payment_batches (
   payment_proof_data_url LONGTEXT,
   total_amount DECIMAL(30,2) NOT NULL,
   bank_charge DECIMAL(30,2) NOT NULL DEFAULT 0 CHECK (bank_charge >= 0),
+  bank_charge_exchange_rate_usd_to_idr DECIMAL(30,12) NOT NULL DEFAULT 0 CHECK (bank_charge_exchange_rate_usd_to_idr >= 0),
   allocations JSON NOT NULL,
+  correction_requests JSON NULL,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   INDEX idx_payment_batches_branch_date (branch_id, payment_date),
   INDEX idx_payment_batches_bank_date (paid_from_bank_account_id, payment_date)

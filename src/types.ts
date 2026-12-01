@@ -420,6 +420,36 @@ export interface PaymentBatchAllocation {
   amount: number;
 }
 
+export interface PaymentBatchCorrectionApprover {
+  userId: string;
+  role: Extract<UserRole, 'MANAGER_OPS' | 'DIRECTOR'>;
+  name: string;
+}
+
+export interface PaymentBatchCorrectionDecision {
+  userId: string;
+  role: Extract<UserRole, 'MANAGER_OPS' | 'DIRECTOR'>;
+  name: string;
+  decision: 'APPROVED' | 'REJECTED';
+  note: string;
+  decidedAt: string;
+}
+
+export interface PaymentBatchCorrection {
+  id: string;
+  correctedPrintDate?: string;
+  correctedBankCharge?: number;
+  bankChargeExchangeRateUSDToIDR?: number;
+  reason: string;
+  requestedByUserId: string;
+  requestedBy: string;
+  requestedAt: string;
+  requiredApprovers: PaymentBatchCorrectionApprover[];
+  decisions: PaymentBatchCorrectionDecision[];
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  resolvedAt?: string;
+}
+
 export interface PaymentBatch {
   id: string;
   batchNumber: string;
@@ -445,7 +475,9 @@ export interface PaymentBatch {
   paymentProofDataUrl?: string;
   totalAmount: number;
   bankCharge: number;
+  bankChargeExchangeRateUSDToIDR?: number;
   allocations: PaymentBatchAllocation[];
+  correctionRequests?: PaymentBatchCorrection[];
   createdAt: string;
 }
 
@@ -491,6 +523,8 @@ export interface PaymentVoucher {
   paymentOtherExpensesCoaId?: string;
   paymentDescription?: string;
   paymentTotalAmount?: number;
+  requestAttachmentName?: string;
+  requestAttachmentDataUrl?: string;
   paymentProofDataUrl?: string;
   paymentJournalLines?: FinanceJournalLine[];
   paymentHistory?: PaymentVoucherPaymentRecord[];
@@ -927,6 +961,7 @@ export type ActiveTab =
   | 'DIRECTOR_PROFIT_LOSS'
   | 'DIRECTOR_PROFIT_DETAIL'
   | 'DIRECTOR_VOUCHER_APPROVAL'
+  | 'PAYMENT_BATCH_CORRECTION_APPROVAL'
   | 'DIRECTOR_JOB_INVOICE_MONITORING'
   | 'DIRECTOR_VESSEL_CALLS'
   | 'DIRECTOR_ACTIVITY_LOG'

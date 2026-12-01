@@ -118,12 +118,14 @@ function accountingSources(PDO $pdo): array
             : false;
         $currentVoucherNumber = (string) ($voucher['voucher_number'] ?? '');
         $history = json_decode((string) ($voucher['payment_history'] ?? ''), true);
+        $currentHistoryIndex = is_array($history) && $history ? array_key_last($history) : null;
+        $currentPaymentHistoryRecord = null;
         foreach (is_array($history) ? $history : [] as $index => $payment) {
             if (!is_array($payment) || empty($payment['paidAt'])) continue;
             if ($currentPaidAt !== false
-                && $currentVoucherNumber !== ''
-                && (string) ($payment['voucherNumber'] ?? '') === $currentVoucherNumber
+                && $index === $currentHistoryIndex
                 && strtotime((string) $payment['paidAt']) === $currentPaidAt) {
+                $currentPaymentHistoryRecord = $payment;
                 continue;
             }
             $amount = (float) ($payment['paymentTotalAmount'] ?? (
@@ -166,6 +168,17 @@ function accountingSources(PDO $pdo): array
                 + (float) ($voucher['payment_surcharge'] ?? 0)
                 + (float) ($voucher['payment_other_expenses'] ?? 0)
             ));
+            $currentPaymentReference = $currentVoucherNumber;
+            if ($currentPaymentReference === '' && is_array($currentPaymentHistoryRecord)) {
+                $currentPaymentReference = (string) ($currentPaymentHistoryRecord['voucherNumber'] ?? '');
+                if ($currentPaymentReference === '') {
+                    $currentPaymentBatchNumber = (string) ($currentPaymentHistoryRecord['paymentBatchNumber'] ?? '');
+                    if (substr($currentPaymentBatchNumber, 0, 2) !== 'PV') {
+                        $currentPaymentBatchNumber = $paymentBatchReferences[(string) ($currentPaymentHistoryRecord['paymentBatchId'] ?? '')] ?? $currentPaymentBatchNumber;
+                    }
+                    $currentPaymentReference = $currentPaymentBatchNumber;
+                }
+            }
             $sources[] = [
                 'sourceType' => 'PAYABLE',
                 'sourceKey' => (string) $voucher['id'] . ':payment:current',
@@ -173,7 +186,7 @@ function accountingSources(PDO $pdo): array
                 'branchId' => (string) ($voucher['branch_id'] ?? ''),
                 'branchName' => (string) ($voucher['branch_name'] ?? ''),
                 'date' => substr((string) $voucher['paid_at'], 0, 10),
-                'arApNumber' => (string) ($voucher['voucher_number'] ?? ''),
+                'arApNumber' => $currentPaymentReference,
                 'referenceNo' => (string) $voucher['request_number'],
                 'requestNo' => (string) $voucher['request_number'],
                 'counterparty' => (string) ($voucher['vendor_name'] ?? ''),
@@ -186,6 +199,97 @@ function accountingSources(PDO $pdo): array
                 'exchangeRate' => $rate,
                 'amountIdr' => round($amount * $rate, 2),
                 'sourceDetails' => accountingPayableDetails($voucherItems, [], $voucher, $currency, round($amount, 2)),
+            ];
+        }
+    }
+
+    $paymentBatchColumns = tableColumns($pdo, 'payment_batches') ?? [];
+    $requiredBatchAccountingColumns = [
+        'id', 'batch_number', 'branch_id', 'branch_name', 'currency', 'payment_date',
+        'paid_from_bank_account_id', 'source_bank_name', 'source_account_name',
+        'source_account_number', 'total_amount', 'bank_charge', 'allocations',
+    ];
+    if (count(array_intersect($requiredBatchAccountingColumns, $paymentBatchColumns)) === count($requiredBatchAccountingColumns)) {
+        $exchangeRateSelect = in_array('bank_charge_exchange_rate_usd_to_idr', $paymentBatchColumns, true)
+            ? 'pb.bank_charge_exchange_rate_usd_to_idr'
+            : '0';
+        $bankChargeRateFilter = in_array('bank_charge_exchange_rate_usd_to_idr', $paymentBatchColumns, true)
+            ? ' AND pb.bank_charge_exchange_rate_usd_to_idr > 0'
+            : ' AND 1 = 0';
+        $correctionRequestsSelect = in_array('correction_requests', $paymentBatchColumns, true)
+            ? 'pb.correction_requests'
+            : 'NULL';
+        $batches = $pdo->query(
+            'SELECT pb.id, pb.batch_number, pb.branch_id, pb.branch_name, pb.currency, pb.payment_date, '
+            . 'pb.paid_from_bank_account_id, pb.source_bank_name, pb.source_account_name, pb.source_account_number, '
+            . 'pb.total_amount, pb.bank_charge, pb.allocations, '
+            . $exchangeRateSelect . ' AS bank_charge_exchange_rate_usd_to_idr, '
+            . $correctionRequestsSelect . ' AS correction_requests, ba.coa_id AS bank_coa_id '
+            . 'FROM payment_batches pb LEFT JOIN bank_accounts ba ON ba.id = pb.paid_from_bank_account_id '
+            . 'WHERE pb.bank_charge > 0' . $bankChargeRateFilter . ' ORDER BY pb.payment_date, pb.batch_number'
+        )->fetchAll();
+        foreach ($batches as $batch) {
+            $corrections = json_decode((string) ($batch['correction_requests'] ?? ''), true);
+            $hasPendingChargeCorrection = false;
+            foreach (is_array($corrections) ? $corrections : [] as $correction) {
+                if (($correction['status'] ?? '') === 'PENDING' && array_key_exists('correctedBankCharge', $correction)) {
+                    $hasPendingChargeCorrection = true;
+                    break;
+                }
+            }
+            if ($hasPendingChargeCorrection) continue;
+
+            $currency = (string) ($batch['currency'] ?: 'IDR');
+            $amount = round((float) ($batch['bank_charge'] ?? 0), 2);
+            $exchangeRate = $currency === 'USD' ? (float) ($batch['bank_charge_exchange_rate_usd_to_idr'] ?? 0) : 1.0;
+            if ($currency === 'USD' && $exchangeRate <= 0) continue;
+            $batchNumber = (string) $batch['batch_number'];
+            $sources[] = [
+                'sourceType' => 'PAYABLE',
+                'sourceKey' => 'PAYMENT-BATCH:' . (string) $batch['id'] . ':BANK-CHARGE',
+                'sourceId' => (string) $batch['id'],
+                'branchId' => (string) ($batch['branch_id'] ?? ''),
+                'branchName' => (string) ($batch['branch_name'] ?? ''),
+                'date' => (string) $batch['payment_date'],
+                'arApNumber' => $batchNumber,
+                'referenceNo' => $batchNumber,
+                'requestNo' => $batchNumber,
+                'counterparty' => 'Bank Charge',
+                'description' => 'Bank Charge Payment Batch ' . $batchNumber,
+                'bankName' => (string) ($batch['source_bank_name'] ?? ''),
+                'accountNumber' => (string) ($batch['source_account_number'] ?? ''),
+                'bankCoaId' => (string) ($batch['bank_coa_id'] ?? ''),
+                'currency' => $currency,
+                'amount' => $amount,
+                'exchangeRate' => $exchangeRate,
+                'amountIdr' => round($amount * $exchangeRate, 2),
+                'sourceDetails' => [
+                    'items' => [[
+                        'itemService' => 'Bank Charge Payment Batch',
+                        'jobNumber' => '',
+                        'documentType' => '',
+                        'documentNumber' => $batchNumber,
+                        'customerName' => '',
+                        'amount' => $amount,
+                        'vatAmount' => 0,
+                        'total' => $amount,
+                        'pph23Amount' => 0,
+                        'paidAmount' => $amount,
+                        'currency' => $currency,
+                    ]],
+                    'surcharge' => 0,
+                    'otherExpenses' => 0,
+                    'paymentDescription' => 'Bank Charge pada Payment Batch ' . $batchNumber,
+                    'paymentTotal' => $amount,
+                    'remittanceBankName' => (string) ($batch['source_bank_name'] ?? ''),
+                    'remittanceAccountName' => (string) ($batch['source_account_name'] ?? ''),
+                    'remittanceAccountNumber' => (string) ($batch['source_account_number'] ?? ''),
+                    'destinationAccountName' => 'Bank Charge',
+                    'currency' => $currency,
+                    'bankCharge' => $amount,
+                    'bankChargeCurrency' => $currency,
+                    'exchangeRateUSDToIDR' => $exchangeRate,
+                ],
             ];
         }
     }

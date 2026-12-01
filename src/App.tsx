@@ -19,6 +19,7 @@ import { JobInvoiceMonitoringView } from './components/manager/JobInvoiceMonitor
 import { FDAView } from './components/fda/FDAView';
 import { PaymentVoucherView } from './components/fda/PaymentVoucherView';
 import { VoucherApprovalView } from './components/manager/VoucherApprovalView';
+import { PaymentBatchCorrectionApprovalView } from './components/manager/PaymentBatchCorrectionApprovalView';
 import { VoucherHistoryView } from './components/fda/VoucherHistoryView';
 import { EditVoucherView } from './components/fda/EditVoucherView';
 import { FinanceView } from './components/finance/FinanceView';
@@ -765,6 +766,14 @@ export default function App() {
               />
             )}
 
+            {currentRole === 'MANAGER_OPS' && activeTab === 'PAYMENT_BATCH_CORRECTION_APPROVAL' && (
+              <PaymentBatchCorrectionApprovalView
+                paymentBatches={data.paymentBatches || []}
+                reviewerUserId={currentUser?.id || ''}
+                reviewerRole="MANAGER_OPS"
+              />
+            )}
+
             {currentRole === 'MANAGER_OPS' && activeTab === 'MANAGEMENT_VESSEL' && (
               <ManagementVesselView
                 jobCalls={data.jobCalls}
@@ -846,7 +855,7 @@ export default function App() {
             {currentRole === 'ACCOUNTING' && (
               <div className="accounting-role-content">
                 {activeTab === 'ACCOUNTING_DASHBOARD' && <AccountingDashboard onNavigate={setActiveTab} />}
-                {activeTab === 'ACCOUNTING_WORKSPACE' && <AccountingWorkspace />}
+                {activeTab === 'ACCOUNTING_WORKSPACE' && <AccountingWorkspace paymentBatches={data.paymentBatches || []} paymentVouchers={data.paymentVouchers || []} />}
                 {activeTab === 'ACCOUNTING_ASSETS' && <AccountingAssetsView />}
                 {activeTab === 'ACCOUNTING_POSTED_JOURNAL_REPORT' && <AccountingPostedJournalReport />}
                 {activeTab === 'ACCOUNTING_FINANCE_HISTORY' && (
@@ -888,6 +897,14 @@ export default function App() {
               <VoucherApprovalView
                 paymentVouchers={data.paymentVouchers || []}
                 reviewer={currentUser?.name || ''}
+                reviewerUserId={currentUser?.id || ''}
+                reviewerRole="DIRECTOR"
+              />
+            )}
+
+            {currentRole === 'DIRECTOR' && activeTab === 'PAYMENT_BATCH_CORRECTION_APPROVAL' && (
+              <PaymentBatchCorrectionApprovalView
+                paymentBatches={data.paymentBatches || []}
                 reviewerUserId={currentUser?.id || ''}
                 reviewerRole="DIRECTOR"
               />
@@ -973,7 +990,8 @@ export default function App() {
 
             {currentRole === 'FINANCE' && activeTab === 'FINANCE_RECAP' && (
               <FinanceRecapView
-                paymentVouchers={branchPaymentVouchers}
+                paymentVouchers={financeBatchVouchers}
+                paymentBatches={financePaymentBatches}
                 jobCalls={roleVisibleJobCalls}
                 bankAccounts={branchBankAccounts}
                 branchName={currentUser.branch}

@@ -656,7 +656,7 @@ export const InquiriesView: React.FC<InquiriesViewProps> = ({
               return (
                 <tr key={job.jobId} className="hover:bg-slate-800/60 transition-colors">
                   <td className="break-words p-2 font-mono font-bold text-slate-400">{(currentInquiryPage - 1) * inquiryPageSize + index + 1}</td>
-                  <td className="break-words p-2 text-center font-mono font-bold text-cyan-300">{job.inquiry.inquiryNo}</td>
+                  <td className="break-words p-2 text-center font-mono font-bold text-black">{job.inquiry.inquiryNo}</td>
                   <td className="break-words p-2 text-slate-300">{formatInquiryDate(job.inquiry.date)}</td>
                   <td className="break-words p-2 text-center font-mono font-bold text-black">{job.jobId}</td>
                   <td className="break-words p-2 font-mono text-slate-300">{imoNumber}</td>

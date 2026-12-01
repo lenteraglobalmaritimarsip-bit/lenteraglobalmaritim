@@ -236,6 +236,8 @@ function loadAppState(): array
     $paymentBatches = array_map(static function (array $row): array {
         $allocations = json_decode((string) ($row['allocations'] ?? ''), true);
         if (!is_array($allocations)) $allocations = [];
+        $correctionRequests = json_decode((string) ($row['correction_requests'] ?? ''), true);
+        if (!is_array($correctionRequests)) $correctionRequests = [];
         return [
             'id' => $row['id'],
             'batchNumber' => $row['batch_number'],
@@ -261,7 +263,9 @@ function loadAppState(): array
             'paymentProofDataUrl' => $row['payment_proof_data_url'] ?? '',
             'totalAmount' => (float) $row['total_amount'],
             'bankCharge' => (float) ($row['bank_charge'] ?? 0),
+            'bankChargeExchangeRateUSDToIDR' => (float) ($row['bank_charge_exchange_rate_usd_to_idr'] ?? 0),
             'allocations' => $allocations,
+            'correctionRequests' => $correctionRequests,
             'createdAt' => appDateTime($row['created_at']) ?? '',
         ];
     }, tableRows('payment_batches'));
@@ -315,6 +319,8 @@ function loadAppState(): array
             'bankTransferReference' => $latestPayment['bankTransferReference'] ?? '',
             'requestBy' => $row['request_by'], 'requestByUserId' => $row['request_by_user_id'] ?? null, 'vendorPartnerId' => $row['vendor_partner_id'] ?? '', 'vendorName' => $row['vendor_name'],
             'paidTo' => $row['paid_to'] ?? '', 'bankName' => $row['bank_name'] ?? '', 'accountNumber' => $row['account_number'] ?? '',
+            'requestAttachmentName' => $row['request_attachment_name'] ?? '',
+            'requestAttachmentDataUrl' => $row['request_attachment_data_url'] ?? '',
             'items' => array_map(static function (array $item): array { unset($item['line']); return $item; }, $items),
             'totalPaidAmount' => (float) $row['total_paid_amount'], 'createdAt' => appDateTime($row['created_at']),
                         'status' => $row['status'] ?? 'PENDING_MANAGER', 'approvalTargetRole' => $row['approval_target_role'] ?? null,
@@ -669,6 +675,7 @@ function replaceAppState(array $state): void
         'total_paid_amount', 'status', 'approval_target_role', 'approval_target_user_id', 'approval_target_name', 'manager_note', 'reviewed_by', 'reviewed_at',
         'paid_by', 'paid_at', 'paid_from_bank_account_id', 'voucher_number', 'payment_surcharge', 'payment_other_expenses',
         'payment_description', 'payment_total_amount', 'payment_proof_data_url', 'payment_history',
+        'request_attachment_name', 'request_attachment_data_url',
     ];
     $missingPaymentVoucherColumns = $paymentVoucherColumns === null
         ? $requiredPaymentVoucherColumns
@@ -681,7 +688,7 @@ function replaceAppState(array $state): void
         );
     }
     $paymentBatchColumns = tableColumns($pdo, 'payment_batches');
-    $requiredPaymentBatchColumns = ['id', 'batch_number', 'branch_name', 'branch_id', 'created_by_user_id', 'currency', 'vendor_partner_id', 'vendor_name', 'paid_to', 'bank_name', 'account_number', 'paid_from_bank_account_id', 'source_bank_name', 'source_account_name', 'source_account_number', 'payment_date', 'paid_at', 'paid_by', 'accounting_signer_name', 'bank_transfer_reference', 'payment_proof_name', 'payment_proof_data_url', 'total_amount', 'bank_charge', 'allocations', 'created_at'];
+    $requiredPaymentBatchColumns = ['id', 'batch_number', 'branch_name', 'branch_id', 'created_by_user_id', 'currency', 'vendor_partner_id', 'vendor_name', 'paid_to', 'bank_name', 'account_number', 'paid_from_bank_account_id', 'source_bank_name', 'source_account_name', 'source_account_number', 'payment_date', 'paid_at', 'paid_by', 'accounting_signer_name', 'bank_transfer_reference', 'payment_proof_name', 'payment_proof_data_url', 'total_amount', 'bank_charge', 'bank_charge_exchange_rate_usd_to_idr', 'allocations', 'correction_requests', 'created_at'];
     $missingPaymentBatchColumns = $paymentBatchColumns === null
         ? $requiredPaymentBatchColumns
         : array_values(array_diff($requiredPaymentBatchColumns, $paymentBatchColumns));
@@ -689,7 +696,7 @@ function replaceAppState(array $state): void
         throw new DatabaseSchemaException(
             'Database schema mismatch: payment_batches is missing required columns: '
             . implode(', ', $missingPaymentBatchColumns)
-            . '. Apply database/migrations/20261124_add_payment_batches.sql and database/migrations/20261124_add_payment_batch_bank_charge.sql before saving Payment Batches.'
+            . '. Apply payment batch migrations, including 20261201_add_payment_batch_print_corrections.sql and 20261202_add_payment_batch_bank_charge_exchange_rate.sql, before saving Payment Batches.'
         );
     }
     $userColumns = tableColumns($pdo, 'users');
@@ -838,6 +845,8 @@ function replaceAppState(array $state): void
                 'payment_other_expenses_coa_id' => !empty($voucher['paymentOtherExpensesCoaId']) ? $voucher['paymentOtherExpensesCoaId'] : null,
                 'payment_total_amount' => $voucher['paymentTotalAmount'] ?? $voucher['totalPaidAmount'] ?? 0,
                 'payment_proof_data_url' => $voucher['paymentProofDataUrl'] ?? null,
+                'request_attachment_name' => $voucher['requestAttachmentName'] ?? '',
+                'request_attachment_data_url' => $voucher['requestAttachmentDataUrl'] ?? null,
                 'payment_history' => json_encode(array_map(static function (array $payment): array {
                     unset($payment['correctionReason']);
                     return $payment;
@@ -886,7 +895,9 @@ function replaceAppState(array $state): void
                 'payment_proof_data_url' => $batch['paymentProofDataUrl'] ?? null,
                 'total_amount' => $batch['totalAmount'],
                 'bank_charge' => round((float) ($batch['bankCharge'] ?? 0), 2),
+                'bank_charge_exchange_rate_usd_to_idr' => (float) ($batch['bankChargeExchangeRateUSDToIDR'] ?? 0),
                 'allocations' => json_encode($batch['allocations'] ?? [], JSON_THROW_ON_ERROR),
+                'correction_requests' => json_encode($batch['correctionRequests'] ?? [], JSON_THROW_ON_ERROR),
                 'created_at' => sqlDate($batch['createdAt'] ?? null) ?? date('Y-m-d H:i:s'),
             ]);
         }

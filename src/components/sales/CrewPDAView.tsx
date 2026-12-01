@@ -654,8 +654,10 @@ export const CrewPDAView: React.FC<CrewPDAViewProps> = ({ job, vessels, users = 
       {!job?.voidedAt && approvalStatus === 'REVISION_REQUIRED' && <div role="status" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800"><X className="mt-0.5 h-4 w-4 shrink-0" /><div><b>PDA dikembalikan untuk revisi.</b>{reviewNotes && <div className="mt-1">Catatan Manager: {reviewNotes}</div>}</div></div>}
       <div className="epda-page-header flex flex-col justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 shadow-xl sm:flex-row sm:items-center">
         <div>
-          <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-emerald-400">
-            <FileSpreadsheet className="h-4 w-4" /><span>{pdaType} / PDA</span><span className="text-cyan-300">• JOB ID: {job.jobId}</span>
+          <div className="flex flex-nowrap items-center gap-2 whitespace-nowrap text-xs font-mono font-bold uppercase tracking-wider text-emerald-400">
+            <FileSpreadsheet className="h-4 w-4 shrink-0" />
+            <span className="shrink-0">{pdaType} / PDA</span>
+            <span className="shrink-0 text-cyan-300">• JOB ID: {job.jobId}</span>
           </div>
           <h1 className="mt-1 text-2xl font-black text-white">Create {documentLabel}</h1>
           <p className="text-xs text-slate-400">Port Disbursement Account untuk kebutuhan Crew Change</p>

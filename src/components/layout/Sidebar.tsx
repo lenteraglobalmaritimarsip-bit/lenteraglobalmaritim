@@ -127,6 +127,7 @@ export const Sidebar: React.FC<SidebarProps> = ({currentRole,activeTab,onSelectT
           {item({label:'Quotes Review',tab:'QUOTES_VIEW',icon:FileSpreadsheet})}
           {item({label:'Approval Center',tab:'APPROVAL',icon:CheckSquare})}
           {item({label:'Voucher Approval',tab:'MANAGER_VOUCHER_APPROVAL',icon:ClipboardCheck})}
+          {item({label:'Approval Error Correction',tab:'PAYMENT_BATCH_CORRECTION_APPROVAL',icon:ClipboardCheck})}
           {item({label:'Management Vessel',tab:'MANAGEMENT_VESSEL',icon:Ship})}
           {item({label:'Monitoring JOB Invoice',tab:'MANAGER_JOB_INVOICE_MONITORING',icon:Receipt})}
           {item({label:'Monitoring Vessel Calls',tab:'ACTIVE_VESSEL_CALLS',icon:Ship})}
@@ -200,6 +201,7 @@ export const Sidebar: React.FC<SidebarProps> = ({currentRole,activeTab,onSelectT
           {item({label:'Laba Rugi',tab:'DIRECTOR_PROFIT_LOSS',icon:FileSpreadsheet})}
           {item({label:'Rincian Laba',tab:'DIRECTOR_PROFIT_DETAIL',icon:FileSpreadsheet})}
           {item({label:'Voucher Approval',tab:'DIRECTOR_VOUCHER_APPROVAL',icon:ClipboardCheck})}
+          {item({label:'Approval Error Correction',tab:'PAYMENT_BATCH_CORRECTION_APPROVAL',icon:ClipboardCheck})}
           {item({label:'Monitoring JOB Invoice',tab:'DIRECTOR_JOB_INVOICE_MONITORING',icon:Receipt})}
           {item({label:'Monitoring Vessel Call',tab:'DIRECTOR_VESSEL_CALLS',icon:Ship})}
           {item({label:'Log Aktivitas',tab:'DIRECTOR_ACTIVITY_LOG',icon:ClipboardCheck})}

@@ -87,6 +87,7 @@ const calculate = (row: VoucherRow) => {
 
 const inputClass = 'w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 focus:border-slate-400 focus:outline-none';
 const readonlyClass = 'w-full rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-2 text-xs font-semibold text-slate-700';
+const MAX_REQUEST_ATTACHMENT_SIZE = 1024 * 1024;
 
 interface VoucherDraft {
   requestDate: string;
@@ -100,6 +101,8 @@ interface VoucherDraft {
   manualPaidTo?: string;
   manualBankName?: string;
   manualAccountNumber?: string;
+  requestAttachmentName?: string;
+  requestAttachmentDataUrl?: string;
   rows: VoucherRow[];
   entryRow?: VoucherRow;
   editingRowId?: string | null;
@@ -123,6 +126,11 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
     bankName: editingVoucher?.bankName || '',
     accountNumber: editingVoucher?.accountNumber || '',
   });
+  const [requestAttachment, setRequestAttachment] = useState<{ name: string; dataUrl: string } | null>(() =>
+    editingVoucher?.requestAttachmentDataUrl
+      ? { name: editingVoucher.requestAttachmentName || 'lampiran-request-payment.pdf', dataUrl: editingVoucher.requestAttachmentDataUrl }
+      : null,
+  );
   const [draftRestored, setDraftRestored] = useState(false);
   const [draftLoaded, setDraftLoaded] = useState(!!editingVoucher);
   const [rows, setRows] = useState<VoucherRow[]>(() => editingVoucher
@@ -328,7 +336,7 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
         if (cancelled || !draft || !Array.isArray(draft.rows)) return;
         if (jobVesselOnly && draft.jobInfo !== 'JOB_VESSEL') return;
         const hasSavedManualVendor = !!(draft.manualVendorName || draft.manualPaidTo || draft.manualBankName || draft.manualAccountNumber);
-        if (draft.rows.length === 0 && !draft.entryRow && !draft.vendorId && !hasSavedManualVendor) return;
+        if (draft.rows.length === 0 && !draft.entryRow && !draft.vendorId && !hasSavedManualVendor && !draft.requestAttachmentDataUrl) return;
         setRequestDate(draft.requestDate || todayIso());
         setCurrency(draft.currency || 'IDR');
         setExchangeRate(draft.exchangeRateUSDToIDR ?? null);
@@ -343,6 +351,12 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
           bankName: draft.manualBankName || '',
           accountNumber: draft.manualAccountNumber || '',
         });
+        if (draft.requestAttachmentDataUrl) {
+          setRequestAttachment({
+            name: draft.requestAttachmentName || 'lampiran-request-payment.pdf',
+            dataUrl: draft.requestAttachmentDataUrl,
+          });
+        }
         const restoreRow = (row: VoucherRow) => ({
           ...newRow(),
           ...row,
@@ -376,12 +390,12 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
     if (editingVoucher || !draftLoaded) return;
     const hasEntryData = !!(entryRow.jobNumber || entryRow.documentNumber || entryRow.itemService || entryRow.amount || entryRow.customerName || entryRow.vatApplied || entryRow.pphRate);
     const hasManualVendor = !!(manualVendor.vendorName.trim() || manualVendor.paidTo.trim() || manualVendor.bankName.trim() || manualVendor.accountNumber.trim());
-    const isBlank = rows.length === 0 && !vendorId && !hasManualVendor && !hasEntryData;
+    const isBlank = rows.length === 0 && !vendorId && !hasManualVendor && !hasEntryData && !requestAttachment;
     const saveDraft = isBlank
       ? dataApi.deleteUserData('voucher_draft')
-      : dataApi.saveUserData('voucher_draft', { requestDate, currency, exchangeRateUSDToIDR: exchangeRate, exchangeRateDate, requestedPaymentDate, jobInfo, vendorId, approvalTargetUserId, manualVendorName: manualVendor.vendorName, manualPaidTo: manualVendor.paidTo, manualBankName: manualVendor.bankName, manualAccountNumber: manualVendor.accountNumber, rows, entryRow, editingRowId } satisfies VoucherDraft);
+      : dataApi.saveUserData('voucher_draft', { requestDate, currency, exchangeRateUSDToIDR: exchangeRate, exchangeRateDate, requestedPaymentDate, jobInfo, vendorId, approvalTargetUserId, manualVendorName: manualVendor.vendorName, manualPaidTo: manualVendor.paidTo, manualBankName: manualVendor.bankName, manualAccountNumber: manualVendor.accountNumber, requestAttachmentName: requestAttachment?.name, requestAttachmentDataUrl: requestAttachment?.dataUrl, rows, entryRow, editingRowId } satisfies VoucherDraft);
     void saveDraft.catch((error) => console.error('Gagal menyimpan draft voucher:', error));
-  }, [editingVoucher, draftLoaded, requestDate, currency, exchangeRate, exchangeRateDate, requestedPaymentDate, jobInfo, vendorId, approvalTargetUserId, manualVendor, rows, entryRow, editingRowId]);
+  }, [editingVoucher, draftLoaded, requestDate, currency, exchangeRate, exchangeRateDate, requestedPaymentDate, jobInfo, vendorId, approvalTargetUserId, manualVendor, requestAttachment, rows, entryRow, editingRowId]);
 
   const resetForm = () => {
     if (!editingVoucher) void dataApi.deleteUserData('voucher_draft').catch((error) => console.error('Gagal menghapus draft voucher:', error));
@@ -396,8 +410,43 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
     setVendorId('');
     setApprovalTargetUserId('');
     setManualVendor({ vendorName: '', paidTo: '', bankName: '', accountNumber: '' });
+    setRequestAttachment(null);
     setRows([]);
     clearEntryRow();
+  };
+
+  const handleRequestAttachmentChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    setError('');
+    if (!file) return;
+    if (file.type !== 'application/pdf' || !file.name.toLocaleLowerCase().endsWith('.pdf')) {
+      setError('Lampiran Request Payment harus berupa file PDF.');
+      event.target.value = '';
+      return;
+    }
+    if (file.size > MAX_REQUEST_ATTACHMENT_SIZE) {
+      setError('Ukuran lampiran PDF maksimal 1 MB.');
+      event.target.value = '';
+      return;
+    }
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('File PDF tidak dapat dibaca.'));
+        reader.onerror = () => reject(new Error('File PDF tidak dapat dibaca.'));
+        reader.readAsDataURL(file);
+      });
+      const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+      if (!atob(base64.slice(0, 12)).startsWith('%PDF-')) {
+        setError('File yang dipilih bukan dokumen PDF yang valid.');
+        event.target.value = '';
+        return;
+      }
+      setRequestAttachment({ name: file.name, dataUrl });
+    } catch (readError) {
+      setError(readError instanceof Error ? readError.message : 'File PDF tidak dapat dibaca.');
+      event.target.value = '';
+    }
   };
 
   const handlePrint = () => {
@@ -423,7 +472,7 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
       bankName: vendorDetails.bankName,
       accountNumber: vendorDetails.accountNumber,
       omitCustomerColumn: operationalOnly,
-      items: rows.map((row) => ({ jobNumber: jobInfo === 'OPERASIONAL' ? operationalJobNumber : row.jobNumber, documentType: row.documentType, documentNumber: row.documentNumber, customerName: row.customerName, itemService: row.itemService, amount: row.amount, pphRate: row.pphRate, ...calculate(row) })),
+      items: rows.map((row) => ({ jobNumber: jobInfo === 'OPERASIONAL' ? operationalJobNumber : row.jobNumber, documentType: row.documentType, documentNumber: row.documentNumber, customerName: row.customerName, itemService: row.itemService, amount: row.amount, vatApplied: row.vatApplied, vatRate: row.vatRate, pphRate: row.pphRate, ...calculate(row) })),
     });
     if (printError) setError(printError);
   };
@@ -506,6 +555,10 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
           accountNumber: vendorDetails.accountNumber,
           items,
           totalPaidAmount: items.reduce((sum, item) => sum + item.paidAmount, 0),
+          ...(requestAttachment ? {
+            requestAttachmentName: requestAttachment.name,
+            requestAttachmentDataUrl: requestAttachment.dataUrl,
+          } : {}),
         });
         onDataSaved?.();
         return;
@@ -531,6 +584,10 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
         accountNumber: vendorDetails.accountNumber,
         items,
         totalPaidAmount: items.reduce((sum, item) => sum + item.paidAmount, 0),
+        ...(requestAttachment ? {
+          requestAttachmentName: requestAttachment.name,
+          requestAttachmentDataUrl: requestAttachment.dataUrl,
+        } : {}),
       });
       setMessage(`Payment Voucher ${saved.requestNumber} berhasil dikirim kepada ${approvalTarget?.name || 'Manager'} untuk persetujuan.`);
       setSavedTick((tick) => tick + 1);
@@ -613,6 +670,11 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
             {vendor ? <input readOnly value={vendor.bankName} className={`${readonlyClass} mt-1`} /> : <input value={manualVendor.bankName} onChange={(event) => setManualVendor((current) => ({ ...current, bankName: event.target.value }))} className={`${inputClass} mt-1`} placeholder="Nama bank" />}
           </label>
         </div>
+        <label className="mt-4 block max-w-xl">
+          <span className="font-semibold text-slate-500">Lampiran Request Payment (PDF, opsional, maks. 1 MB)</span>
+          <input type="file" accept="application/pdf,.pdf" onChange={(event) => { void handleRequestAttachmentChange(event); }} className={`${inputClass} mt-1 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1 file:text-xs file:font-semibold`} />
+          {requestAttachment && <span className="mt-1 block truncate text-[11px] text-slate-600">File terpilih: {requestAttachment.name}</span>}
+        </label>
         {vendorPartners.length === 0 && (
           <p role="status" className="mt-3 text-[11px] text-amber-700">Belum ada data Vendor Partners. Minta Admin menambahkannya di Master Data.</p>
         )}

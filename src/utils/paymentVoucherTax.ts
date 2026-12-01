@@ -7,6 +7,13 @@ export const PAYMENT_VOUCHER_VAT_RATES = [
   { value: 0.011, label: '1,1%' },
 ] as const;
 
+export const getPaymentVoucherVatRate = (item: Pick<PaymentVoucherItem, 'vatApplied' | 'vatRate'>): number =>
+  item.vatRate ?? (item.vatApplied ? PAYMENT_VOUCHER_VAT_RATE : 0);
+
+export const getPaymentVoucherVatLabel = (rate: number): string =>
+  PAYMENT_VOUCHER_VAT_RATES.find((option) => option.value === rate)?.label
+  ?? `${(rate * 100).toLocaleString('id-ID')}%`;
+
 export const getPaymentVoucherPphRate = (item: Pick<PaymentVoucherItem, 'pphRate' | 'pph23Applied'>): number =>
   item.pphRate ?? (item.pph23Applied ? 0.02 : 0);
 

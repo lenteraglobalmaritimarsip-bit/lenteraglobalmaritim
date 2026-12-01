@@ -12,6 +12,8 @@ import {
   CashBalanceAdjustment,
   PaymentBatch,
   PaymentBatchAllocation,
+  PaymentBatchCorrectionDecision,
+  PaymentBatchCorrection,
   PaymentVoucher,
   PaymentVoucherPaymentRecord,
   JobCall,
@@ -1008,6 +1010,7 @@ class DatabaseService {
     paidFromBankAccountId: string;
     accountingSignerName: string;
     bankCharge: number;
+    bankChargeExchangeRateUSDToIDR?: number;
     bankTransferReference?: string;
     paymentProofName?: string;
     paymentProofDataUrl?: string;
@@ -1080,6 +1083,13 @@ class DatabaseService {
 
     const bankCharge = Math.round(Number(input.bankCharge) * 100) / 100;
     if (!Number.isFinite(bankCharge) || bankCharge < 0) throw new Error('Bank Charge harus berupa angka nol atau lebih.');
+    const bankChargeExchangeRateUSDToIDR = first.currency === 'USD'
+      ? Number(input.bankChargeExchangeRateUSDToIDR) || 0
+      : 1;
+    if (first.currency === 'USD' && bankCharge > 0
+      && (!Number.isFinite(bankChargeExchangeRateUSDToIDR) || bankChargeExchangeRateUSDToIDR <= 0)) {
+      throw new Error('Kurs USD/IDR pada tanggal transfer wajib tersedia jika Payment Batch memiliki Bank Charge.');
+    }
     const totalAmount = Math.round(vouchers.reduce((sum, voucher) => sum + Number(voucher.totalPaidAmount || 0), 0) * 100) / 100;
     if (totalAmount <= 0) throw new Error('Total pembayaran harus lebih besar dari nol.');
     const id = `PAYMENT-BATCH-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -1168,6 +1178,7 @@ class DatabaseService {
       paymentProofDataUrl: input.paymentProofDataUrl || '',
       totalAmount,
       bankCharge,
+      bankChargeExchangeRateUSDToIDR,
       allocations,
       createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     };
@@ -1181,6 +1192,188 @@ class DatabaseService {
     );
     await this.persistPaymentBatchMutation(previousVouchers, previousBatches, previousAuditLogs);
     return batch;
+  }
+
+  public async requestPaymentBatchCorrection(
+    batchId: string,
+    input: {
+      correctedPrintDate?: string;
+      correctedBankCharge?: number;
+      bankChargeExchangeRateUSDToIDR?: number;
+      reason: string;
+    },
+  ): Promise<void> {
+    if (this.actor.role !== 'FINANCE') throw new Error('Hanya Finance yang dapat mengajukan koreksi Payment Batch.');
+    const batch = (this.state.paymentBatches || []).find((item) => item.id === batchId);
+    if (!batch) throw new Error('Payment Batch tidak ditemukan.');
+    const approvedCorrections = (batch.correctionRequests || [])
+      .filter((correction) => correction.status === 'APPROVED')
+      .sort((left, right) => right.requestedAt.localeCompare(left.requestedAt));
+    const currentPrintDate = approvedCorrections.find((correction) => correction.correctedPrintDate)?.correctedPrintDate || batch.paymentDate;
+    const correctedPrintDate = input.correctedPrintDate?.trim() || undefined;
+    if (correctedPrintDate) {
+      const dateParts = correctedPrintDate.split('-').map(Number);
+      const date = new Date(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2]));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(correctedPrintDate)
+        || date.getUTCFullYear() !== dateParts[0]
+        || date.getUTCMonth() !== dateParts[1] - 1
+        || date.getUTCDate() !== dateParts[2]) {
+        throw new Error('Tanggal koreksi dokumen tidak valid.');
+      }
+      if (correctedPrintDate === currentPrintDate) throw new Error('Tanggal cetak koreksi harus berbeda dari tanggal cetak yang berlaku.');
+    }
+    const correctedBankCharge = input.correctedBankCharge === undefined
+      ? undefined
+      : Math.round(Number(input.correctedBankCharge) * 100) / 100;
+    if (correctedBankCharge !== undefined && (!Number.isFinite(correctedBankCharge) || correctedBankCharge < 0)) {
+      throw new Error('Bank Charge koreksi harus berupa angka nol atau lebih.');
+    }
+    const exchangeRate = batch.currency === 'USD'
+      ? Number(input.bankChargeExchangeRateUSDToIDR ?? batch.bankChargeExchangeRateUSDToIDR) || 0
+      : 1;
+    const hasBankChargeCorrection = correctedBankCharge !== undefined
+      && (correctedBankCharge !== Math.round(Number(batch.bankCharge || 0) * 100) / 100
+        || (batch.currency === 'USD' && exchangeRate !== Number(batch.bankChargeExchangeRateUSDToIDR || 0)));
+    if (correctedBankCharge !== undefined && batch.currency === 'USD'
+      && correctedBankCharge > 0 && (!Number.isFinite(exchangeRate) || exchangeRate <= 0)) {
+      throw new Error('Kurs USD/IDR pada tanggal transaksi wajib tersedia untuk koreksi Bank Charge.');
+    }
+    if (!correctedPrintDate && !hasBankChargeCorrection) {
+      throw new Error('Masukkan tanggal cetak atau Bank Charge yang benar-benar akan dikoreksi.');
+    }
+    const rejectionReason = input.reason.trim();
+    if (!rejectionReason) throw new Error('Alasan koreksi wajib diisi.');
+    if (Array.from(rejectionReason).length > 1000) throw new Error('Alasan koreksi maksimal 1000 karakter.');
+    if (!this.actor.id) throw new Error('Akun Finance tidak memiliki ID yang valid.');
+    const actorBranchId = this.getActorBranchId();
+    const batchBranchId = batch.branchId || getBranchByValue(batch.branchName, this.state.branches)?.id || '';
+    const sameBranch = actorBranchId && batchBranchId
+      ? actorBranchId === batchBranchId
+      : (batch.branchName || '').trim().toLocaleLowerCase() === this.getActorBranch().trim().toLocaleLowerCase();
+    if (!sameBranch && branchCodeFor(this.getActorBranch(), this.state.branches) !== 'JKT') {
+      throw new Error('Finance hanya dapat mengajukan koreksi untuk Payment Batch branch sendiri.');
+    }
+    if (batch.allocations.some((allocation) => {
+      const voucher = this.state.paymentVouchers.find((item) => item.id === allocation.voucherId);
+      return !voucher || voucher.status !== 'PAID' || voucher.paymentBatchId !== batch.id;
+    })) {
+      throw new Error('Koreksi hanya tersedia jika semua voucher tetap berstatus PAID pada batch ini.');
+    }
+    if ((batch.correctionRequests || []).some((correction) => correction.status === 'PENDING')) {
+      throw new Error('Koreksi sebelumnya masih menunggu persetujuan.');
+    }
+
+    const approversById = new Map<string, PaymentBatchCorrection['requiredApprovers'][number]>();
+    for (const allocation of batch.allocations) {
+      const voucher = this.state.paymentVouchers.find((item) => item.id === allocation.voucherId);
+      const userId = voucher?.approvalTargetUserId || '';
+      const role = voucher?.approvalTargetRole;
+      const name = voucher?.approvalTargetName?.trim() || '';
+      if (!userId || !name || (role !== 'MANAGER_OPS' && role !== 'DIRECTOR')) {
+        throw new Error(`Voucher ${allocation.requestNumber} tidak memiliki pejabat approval yang ditunjuk untuk koreksi.`);
+      }
+      const approver = this.state.users.find((user) =>
+        user.id === userId && user.role === role && user.status === 'ACTIVE' && user.name.trim() === name,
+      );
+      if (!approver) throw new Error(`Pejabat approval untuk voucher ${allocation.requestNumber} tidak aktif atau tidak sesuai.`);
+      approversById.set(userId, { userId, role, name });
+    }
+    const requiredApprovers = [...approversById.values()].sort((left, right) => left.userId.localeCompare(right.userId));
+    if (requiredApprovers.length === 0) throw new Error('Tidak ada pejabat approval yang ditunjuk pada voucher batch ini.');
+
+    const correction: PaymentBatchCorrection = {
+      id: `PAYMENT-BATCH-CORRECTION-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      ...(correctedPrintDate ? { correctedPrintDate } : {}),
+      ...(correctedBankCharge !== undefined && hasBankChargeCorrection
+        ? {
+          correctedBankCharge,
+          bankChargeExchangeRateUSDToIDR: exchangeRate,
+        }
+        : {}),
+      reason: rejectionReason,
+      requestedByUserId: this.actor.id,
+      requestedBy: this.actor.name,
+      requestedAt: new Date().toISOString(),
+      requiredApprovers,
+      decisions: [],
+      status: 'PENDING',
+    };
+    const previousBatches = this.state.paymentBatches || [];
+    const previousAuditLogs = this.state.auditLogs;
+    this.state.paymentBatches = previousBatches.map((item) => item.id === batchId
+      ? { ...item, correctionRequests: [...(item.correctionRequests || []), correction] }
+      : item);
+    if (!apiAuth.enabled) {
+      this.audit('REQUEST', 'PAYMENT_BATCH_CORRECTION', `Requested Payment Batch correction for ${batch.batchNumber}: ${rejectionReason}`, correction.id);
+    }
+    await this.persistPaymentBatchMutation(this.state.paymentVouchers, previousBatches, previousAuditLogs);
+  }
+
+  public async reviewPaymentBatchCorrection(
+    batchId: string,
+    correctionId: string,
+    decision: PaymentBatchCorrectionDecision['decision'],
+    note = '',
+  ): Promise<void> {
+    if (this.actor.role !== 'MANAGER_OPS' && this.actor.role !== 'DIRECTOR') {
+      throw new Error('Hanya pejabat Manager Ops atau Direktur yang ditunjuk dapat memproses koreksi.');
+    }
+    if (!this.actor.id) throw new Error('Akun approver tidak memiliki ID yang valid.');
+    const batch = (this.state.paymentBatches || []).find((item) => item.id === batchId);
+    const correction = batch?.correctionRequests?.find((item) => item.id === correctionId);
+    if (!batch || !correction) throw new Error('Permintaan koreksi tidak ditemukan.');
+    if (correction.status !== 'PENDING') throw new Error('Permintaan koreksi ini tidak lagi menunggu persetujuan.');
+    const target = correction.requiredApprovers.find((approver) =>
+      approver.userId === this.actor.id && approver.role === this.actor.role && approver.name === this.actor.name,
+    );
+    if (!target) throw new Error('Anda bukan pejabat yang ditunjuk untuk menyetujui koreksi ini.');
+    if (correction.decisions.some((entry) => entry.userId === this.actor.id)) {
+      throw new Error('Anda sudah memberikan keputusan untuk koreksi ini.');
+    }
+    const reviewNote = note.trim();
+    if (decision === 'REJECTED' && !reviewNote) throw new Error('Alasan penolakan wajib diisi.');
+    if (Array.from(reviewNote).length > 1000) throw new Error('Catatan approval maksimal 1000 karakter.');
+
+    const newDecision: PaymentBatchCorrectionDecision = {
+      userId: target.userId,
+      role: target.role,
+      name: target.name,
+      decision,
+      note: reviewNote,
+      decidedAt: new Date().toISOString(),
+    };
+    const decisions = [...correction.decisions, newDecision];
+    const status = decision === 'REJECTED'
+      ? 'REJECTED'
+      : decisions.length === correction.requiredApprovers.length
+        && decisions.every((entry) => entry.decision === 'APPROVED')
+        ? 'APPROVED'
+        : 'PENDING';
+    const previousBatches = this.state.paymentBatches || [];
+    const previousAuditLogs = this.state.auditLogs;
+    this.state.paymentBatches = previousBatches.map((item) => item.id !== batchId
+      ? item
+      : {
+        ...item,
+        ...(status === 'APPROVED' && correction.correctedBankCharge !== undefined
+          ? {
+            bankCharge: correction.correctedBankCharge,
+            bankChargeExchangeRateUSDToIDR: correction.bankChargeExchangeRateUSDToIDR,
+          }
+          : {}),
+        correctionRequests: (item.correctionRequests || []).map((entry) => entry.id !== correctionId
+          ? entry
+          : {
+            ...entry,
+            decisions,
+            status,
+            ...(status === 'PENDING' ? {} : { resolvedAt: new Date().toISOString() }),
+          }),
+      });
+    if (!apiAuth.enabled) {
+      this.audit(decision === 'APPROVED' ? 'APPROVE' : 'REJECT', 'PAYMENT_BATCH_CORRECTION', `${decision} correction for Payment Batch ${batch.batchNumber}`, correction.id);
+    }
+    await this.persistPaymentBatchMutation(this.state.paymentVouchers, previousBatches, previousAuditLogs);
   }
 
   public getNextOperationalJobNumber(requestDate: string): string {

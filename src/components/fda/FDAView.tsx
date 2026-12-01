@@ -1859,9 +1859,9 @@ export const FDAView: React.FC<FDAViewProps> = ({
                   {approvedJobs.map((job, index) => (
                     <tr key={job.jobId} className="transition-colors hover:bg-slate-800/50">
                       <td className="whitespace-nowrap p-3 text-center font-mono font-bold tabular-nums text-slate-400">{index + 1}</td>
-                      <td className="whitespace-nowrap p-3 text-center font-mono font-bold text-cyan-300">{job.inquiry.inquiryNo}</td>
+                      <td className="whitespace-nowrap p-3 text-center font-mono font-bold text-black">{job.inquiry.inquiryNo}</td>
                       <td className="whitespace-nowrap p-3 text-center font-mono tabular-nums text-slate-300">{formatInquiryDate(job.inquiry.date)}</td>
-                      <td className="whitespace-nowrap p-3 text-center font-mono font-bold text-blue-300">{job.jobId}</td>
+                      <td className="whitespace-nowrap p-3 text-center font-mono font-bold text-black">{job.jobId}</td>
                       <td className="break-words p-3 text-center font-bold text-white">{job.vesselName}</td>
                       <td className="whitespace-nowrap p-3 text-center font-mono tabular-nums text-slate-300">{vessels.find((vessel) => vessel.id === job.vesselId)?.imoNumber || '-'}</td>
                       <td className="whitespace-nowrap p-3 text-center font-mono tabular-nums text-slate-300">{formatTariffNumber(vessels.find((vessel) => vessel.id === job.vesselId)?.grt)}</td>

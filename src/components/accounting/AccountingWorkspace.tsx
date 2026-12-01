@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, RefreshCw, Search } from 'lucide-react';
-import { AccountingInboxItem, Currency, FinanceJournalLine } from '../../types';
+import { BookOpen, Eye, RefreshCw, Search } from 'lucide-react';
+import { AccountingInboxItem, Currency, FinanceJournalLine, PaymentBatch, PaymentVoucher } from '../../types';
 import { loadAccountingInbox, saveAccountingJournal } from '../../lib/api';
 import { createFinanceJournalLine } from '../../utils/financeJournal';
 import { getPaymentVoucherPphLabel } from '../../utils/paymentVoucherTax';
+import { printPaymentBatchReceipt } from '../../utils/paymentBatchPrint';
 import { FinanceJournalEditor } from '../finance/FinanceJournalEditor';
 import { DateInput } from '../shared/DateInput';
 
@@ -17,6 +18,10 @@ const bankDetails = (bank?: string, accountName?: string, accountNumber?: string
 
 const sourceLabel = (sourceType: AccountingInboxItem['sourceType']) =>
   sourceType === 'PAYABLE' ? 'Pengeluaran' : 'Penerimaan';
+
+const sourceOrigin = (source: AccountingInboxItem) => source.sourceKey.startsWith('PAYMENT-BATCH:')
+  ? 'Payment Batch'
+  : source.sourceType === 'PAYABLE' ? 'Payment Voucher' : 'Accounts Receivable';
 
 interface AccountingDetailRow {
   key: string;
@@ -95,7 +100,12 @@ const statusLabel = (status: AccountingInboxItem['accountingStatus']) => ({
   POSTED: 'Posted',
 }[status]);
 
-export const AccountingWorkspace: React.FC = () => {
+interface AccountingWorkspaceProps {
+  paymentBatches: PaymentBatch[];
+  paymentVouchers: PaymentVoucher[];
+}
+
+export const AccountingWorkspace: React.FC<AccountingWorkspaceProps> = ({ paymentBatches, paymentVouchers }) => {
   const [items, setItems] = useState<AccountingInboxItem[]>([]);
   const [accounts, setAccounts] = useState<Awaited<ReturnType<typeof loadAccountingInbox>>['accounts']>([]);
   const [selectedKey, setSelectedKey] = useState('');
@@ -140,6 +150,16 @@ export const AccountingWorkspace: React.FC = () => {
     });
   }, [items, branchFilter, statusFilter, search]);
   const selected = items.find((item) => item.sourceKey === selectedKey) || null;
+  const selectedPaidVoucher = selected?.sourceType === 'PAYABLE' && !selected.sourceKey.startsWith('PAYMENT-BATCH:')
+    ? paymentVouchers.find((voucher) => voucher.id === selected.sourceId && voucher.status === 'PAID')
+    : undefined;
+  const selectedPaidBatch = selectedPaidVoucher && selected
+    ? paymentBatches
+      .filter((batch) => batch.allocations.some((allocation) => allocation.voucherId === selectedPaidVoucher.id))
+      .find((batch) => batch.batchNumber === selected.arApNumber
+        || batch.allocations.some((allocation) => allocation.voucherNumber === selected.arApNumber))
+      || paymentBatches.find((batch) => batch.id === selectedPaidVoucher.paymentBatchId)
+    : undefined;
 
   useEffect(() => {
     if (!selected) return;
@@ -179,6 +199,12 @@ export const AccountingWorkspace: React.FC = () => {
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const viewPaidVoucher = () => {
+    if (!selectedPaidBatch) return;
+    const printError = printPaymentBatchReceipt(selectedPaidBatch, paymentVouchers);
+    setError(printError || '');
   };
 
   return (
@@ -276,7 +302,7 @@ export const AccountingWorkspace: React.FC = () => {
             <div className="text-left md:text-right">
               <div className="font-mono text-[10px] font-bold text-slate-900">{formatAmount(selected.amount, selected.currency)}</div>
               {selected.currency === 'USD' && <div className="mt-1 text-[10px] text-slate-500">Ekuivalen {formatAmount(selected.amountIdr, 'IDR')} · kurs {selected.exchangeRate.toLocaleString('en-US')}</div>}
-              <div className="mt-1 text-[10px] text-slate-500">Sumber {selected.sourceType === 'PAYABLE' ? 'Payment Voucher' : 'Accounts Receivable'} · {selected.date}</div>
+              <div className="mt-1 text-[10px] text-slate-500">Sumber {sourceOrigin(selected)} · {selected.date}</div>
             </div>
           </div>
 
@@ -339,7 +365,7 @@ export const AccountingWorkspace: React.FC = () => {
                   {selected.sourceType === 'PAYABLE' ? (
                     <>
                       <div><span className="text-slate-500">Bank Remitten Finance: </span><span className="font-semibold">{bankDetails(selected.sourceDetails.remittanceBankName, selected.sourceDetails.remittanceAccountName, selected.sourceDetails.remittanceAccountNumber)}</span></div>
-                      <div><span className="text-slate-500">Bank Tujuan: </span><span className="font-semibold">{bankDetails(selected.bankName, selected.sourceDetails.destinationAccountName || selected.counterparty, selected.accountNumber)}</span></div>
+                      <div><span className="text-slate-500">{selected.sourceKey.startsWith('PAYMENT-BATCH:') ? 'Jenis biaya: ' : 'Bank Tujuan: '}</span><span className="font-semibold">{selected.sourceKey.startsWith('PAYMENT-BATCH:') ? 'Bank Charge' : bankDetails(selected.bankName, selected.sourceDetails.destinationAccountName || selected.counterparty, selected.accountNumber)}</span></div>
                     </>
                   ) : (
                     <>
@@ -349,7 +375,7 @@ export const AccountingWorkspace: React.FC = () => {
                   )}
                   <div><span className="text-slate-500">Surcharge: </span><span className="font-mono font-semibold">{formatAmount(selected.sourceDetails.surcharge || 0, selected.currency)}</span></div>
                   <div><span className="text-slate-500">Biaya Lain: </span><span className="font-mono font-semibold">{formatAmount(selected.sourceDetails.otherExpenses || 0, selected.currency)}</span></div>
-                  {selected.sourceType === 'RECEIVABLE' && (
+                  {(selected.sourceDetails.bankCharge || 0) > 0 && (
                     <div><span className="text-slate-500">Bank Charge: </span><span className="font-mono font-semibold">
                       {(selected.sourceDetails.bankCharge || 0) > 0
                         ? formatAmount(selected.sourceDetails.bankCharge || 0, selected.sourceDetails.bankChargeCurrency || selected.currency)
@@ -392,9 +418,19 @@ export const AccountingWorkspace: React.FC = () => {
           ) : (
             <>
               <div className="grid gap-3 md:grid-cols-2">
-                <label className="grid gap-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">Tanggal jurnal
-                  <DateInput value={entryDate} onChange={(value) => setEntryDate(value || selected.date)} inputClassName="h-10 rounded-md border border-slate-200 px-3 text-[10px] font-semibold normal-case text-slate-700" ariaLabel="Tanggal jurnal accounting" />
-                </label>
+                <div className="grid gap-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                  <label>Tanggal jurnal</label>
+                  <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
+                    <div className="min-w-0 flex-1">
+                      <DateInput value={entryDate} onChange={(value) => setEntryDate(value || selected.date)} inputClassName="h-10 w-full rounded-md border border-slate-200 px-3 text-[10px] font-semibold normal-case text-slate-700" ariaLabel="Tanggal jurnal accounting" />
+                    </div>
+                    {selectedPaidBatch && (
+                      <button type="button" onClick={viewPaidVoucher} className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 text-[10px] font-bold normal-case text-blue-800 hover:bg-blue-100">
+                        <Eye size={14} /> View Voucher PAID
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <label className="grid gap-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">Keterangan jurnal
                   <input value={description} onChange={(event) => setDescription(event.target.value)} maxLength={5000} className="h-10 rounded-md border border-slate-200 px-3 text-[10px] font-medium normal-case text-slate-700" />
                 </label>

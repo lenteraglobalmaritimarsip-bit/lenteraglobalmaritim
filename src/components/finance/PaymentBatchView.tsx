@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, CreditCard, ExternalLink, Layers3, Printer } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, CreditCard, ExternalLink, Layers3, Printer } from 'lucide-react';
 import { BankAccount, PaymentBatch, PaymentVoucher, User } from '../../types';
 import { db } from '../../db/storage';
 import { loadUsdIdrRateForDate } from '../../lib/api';
 import { formatDateDisplay } from '../../utils/date';
-import { printPaymentBatchReceipt } from '../../utils/paymentBatchPrint';
+import { getLatestApprovedPaymentBatchBankChargeCorrection, getLatestApprovedPaymentBatchPrintCorrection, printPaymentBatchReceipt } from '../../utils/paymentBatchPrint';
 
 interface PaymentBatchViewProps {
   paymentVouchers: PaymentVoucher[];
@@ -14,11 +14,6 @@ interface PaymentBatchViewProps {
   branchName: string;
   canPayAcrossBranches: boolean;
 }
-
-const todayISO = () => {
-  const date = new Date();
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-};
 
 const money = (amount: number, currency: string) => new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -44,6 +39,8 @@ const paymentBatchPvReference = (batch: PaymentBatch) => batch.batchNumber.start
   ? batch.batchNumber
   : batch.allocations.find((allocation) => allocation.voucherNumber.startsWith('PV'))?.voucherNumber || batch.batchNumber;
 
+const PAYMENT_BATCH_HISTORY_PAGE_SIZE = 50;
+
 export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
   paymentVouchers,
   paymentBatches,
@@ -53,7 +50,7 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
   canPayAcrossBranches,
 }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [paymentDate, setPaymentDate] = useState(todayISO);
+  const [paymentDate, setPaymentDate] = useState('');
   const [requestPaymentDateFrom, setRequestPaymentDateFrom] = useState('');
   const [requestPaymentDateTo, setRequestPaymentDateTo] = useState('');
   const [vendorNameFilter, setVendorNameFilter] = useState('');
@@ -65,6 +62,16 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [expandedBatchId, setExpandedBatchId] = useState<string | null>(null);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [correctionBatchId, setCorrectionBatchId] = useState<string | null>(null);
+  const [correctionDate, setCorrectionDate] = useState('');
+  const [correctionBankCharge, setCorrectionBankCharge] = useState('');
+  const [correctionBankChargeRate, setCorrectionBankChargeRate] = useState<{ rate: number; date: string } | null>(null);
+  const [correctionBankChargeRateError, setCorrectionBankChargeRateError] = useState('');
+  const [isLoadingCorrectionRate, setIsLoadingCorrectionRate] = useState(false);
+  const [correctionReason, setCorrectionReason] = useState('');
+  const [isSubmittingCorrection, setIsSubmittingCorrection] = useState(false);
   const [bookingExchangeRate, setBookingExchangeRate] = useState<{ rate: number; date: string } | null>(null);
   const [bookingExchangeRateError, setBookingExchangeRateError] = useState('');
   const [isLoadingBookingExchangeRate, setIsLoadingBookingExchangeRate] = useState(false);
@@ -89,8 +96,19 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
     });
   }, [candidates, requestPaymentDateFrom, requestPaymentDateTo, vendorNameFilter]);
   const orderedBatches = useMemo(
-    () => [...paymentBatches].sort((left, right) => String(right.paidAt).localeCompare(String(left.paidAt))),
+    () => [...paymentBatches].sort((left, right) =>
+      paymentBatchPvReference(right).localeCompare(paymentBatchPvReference(left), undefined, { numeric: true, sensitivity: 'base' })
+      || String(right.paidAt).localeCompare(String(left.paidAt)),
+    ),
     [paymentBatches],
+  );
+  const historyPageCount = Math.max(1, Math.ceil(orderedBatches.length / PAYMENT_BATCH_HISTORY_PAGE_SIZE));
+  const currentHistoryPage = Math.min(historyPage, historyPageCount);
+  const historyPageGroupStart = Math.floor((currentHistoryPage - 1) / 10) * 10 + 1;
+  const historyPageGroupEnd = Math.min(historyPageGroupStart + 9, historyPageCount);
+  const paginatedBatches = orderedBatches.slice(
+    (currentHistoryPage - 1) * PAYMENT_BATCH_HISTORY_PAGE_SIZE,
+    currentHistoryPage * PAYMENT_BATCH_HISTORY_PAGE_SIZE,
   );
   const selected = useMemo(
     () => selectedIds
@@ -103,6 +121,7 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
   const totalAmount = selected.reduce((sum, voucher) => sum + Number(voucher.totalPaidAmount || 0), 0);
   const bankChargeAmount = Number(bankCharge.replace(/,/g, '') || 0);
   const totalSourceDebit = totalAmount + bankChargeAmount;
+  const correctionBatch = paymentBatches.find((batch) => batch.id === correctionBatchId);
 
   useEffect(() => {
     if (currency !== 'USD' || !paymentDate) {
@@ -131,6 +150,34 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
 
     return () => { cancelled = true; };
   }, [currency, paymentDate]);
+
+  useEffect(() => {
+    if (!correctionBatchId || correctionBatch?.currency !== 'USD' || !correctionBatch.paymentDate) {
+      setCorrectionBankChargeRate(null);
+      setCorrectionBankChargeRateError('');
+      setIsLoadingCorrectionRate(false);
+      return;
+    }
+
+    let cancelled = false;
+    setCorrectionBankChargeRate(null);
+    setCorrectionBankChargeRateError('');
+    setIsLoadingCorrectionRate(true);
+    void loadUsdIdrRateForDate(correctionBatch.paymentDate)
+      .then((result) => {
+        if (!cancelled) setCorrectionBankChargeRate(result);
+      })
+      .catch((rateError: unknown) => {
+        if (!cancelled) {
+          setCorrectionBankChargeRateError(rateError instanceof Error ? rateError.message : 'Kurs USD/IDR historis gagal dimuat.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingCorrectionRate(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [correctionBatch?.currency, correctionBatch?.paymentDate, correctionBatchId]);
 
   const toggleVoucher = (voucher: PaymentVoucher) => {
     setError('');
@@ -178,7 +225,56 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
     setError(printPaymentBatchReceipt(batch, paymentVouchers) || '');
   };
 
+  const submitCorrection = async () => {
+    const parsedBankCharge = correctionBankCharge.trim() === '' ? undefined : Number(correctionBankCharge);
+    if (!correctionBatchId || (!correctionDate && parsedBankCharge === undefined) || !correctionReason.trim()) {
+      setError('Isi tanggal cetak atau Bank Charge yang dikoreksi, serta alasan koreksi.');
+      return;
+    }
+    if (parsedBankCharge !== undefined && (!Number.isFinite(parsedBankCharge) || parsedBankCharge < 0)) {
+      setError('Bank Charge koreksi harus berupa angka nol atau lebih.');
+      return;
+    }
+    if (parsedBankCharge !== undefined && correctionBatch?.currency === 'USD'
+      && !correctionBankChargeRate?.rate) {
+      setError(correctionBankChargeRateError || 'Kurs USD/IDR historis belum tersedia untuk tanggal transaksi.');
+      return;
+    }
+    setIsSubmittingCorrection(true);
+    setError('');
+    setMessage('');
+    try {
+      await db.requestPaymentBatchCorrection(correctionBatchId, {
+        ...(correctionDate ? { correctedPrintDate: correctionDate } : {}),
+        ...(parsedBankCharge !== undefined
+          ? {
+            correctedBankCharge: parsedBankCharge,
+            bankChargeExchangeRateUSDToIDR: correctionBatch?.currency === 'USD'
+              ? correctionBankChargeRate?.rate
+              : 1,
+          }
+          : {}),
+        reason: correctionReason,
+      });
+      setCorrectionBatchId(null);
+      setCorrectionDate('');
+      setCorrectionBankCharge('');
+      setCorrectionBankChargeRate(null);
+      setCorrectionBankChargeRateError('');
+      setCorrectionReason('');
+      setMessage('Permintaan koreksi berhasil dikirim kepada seluruh pejabat approval yang ditunjuk pada voucher.');
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Permintaan koreksi dokumen gagal dikirim.');
+    } finally {
+      setIsSubmittingCorrection(false);
+    }
+  };
+
   const submitBatch = async () => {
+    if (!paymentDate) {
+      setError('Tanggal transfer wajib diisi.');
+      return;
+    }
     if (selected.length < 1 || selected.length !== selectedIds.length) {
       setError('Pilih sedikitnya satu voucher yang masih menunggu pembayaran.');
       return;
@@ -195,6 +291,11 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
       setError('Bank Charge harus berupa angka nol atau lebih.');
       return;
     }
+    if (currency === 'USD' && bankChargeAmount > 0
+      && !bookingExchangeRate?.rate) {
+      setError(bookingExchangeRateError || 'Kurs USD/IDR historis wajib tersedia untuk mencatat Bank Charge.');
+      return;
+    }
     if (!window.confirm(`Konfirmasi pembayaran ${money(totalAmount, currency)} untuk ${selected.length} voucher dan Bank Charge ${money(bankChargeAmount, currency)}? Total debit rekening sumber ${money(totalSourceDebit, currency)}.`)) return;
 
     setIsSubmitting(true);
@@ -208,6 +309,7 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
         paidFromBankAccountId: bankAccountId,
         accountingSignerName,
         bankCharge: bankChargeAmount,
+        bankChargeExchangeRateUSDToIDR: currency === 'USD' ? bookingExchangeRate?.rate : 1,
         bankTransferReference,
         ...(proof ? { paymentProofName: proof.name, paymentProofDataUrl: proof.dataUrl } : {}),
       });
@@ -215,6 +317,8 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
       setBankCharge('0');
       setBankTransferReference('');
       setProof(null);
+      setHistoryPage(1);
+      setExpandedBatchId(null);
       setMessage(`Payment Batch mulai PV ${batch.batchNumber} berhasil dicatat untuk ${batch.allocations.length} voucher.`);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Payment Batch gagal diproses.');
@@ -222,6 +326,72 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
       setIsSubmitting(false);
     }
   };
+
+  if (correctionBatchId && correctionBatch) {
+    return (
+      <div className="space-y-5">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-blue-50 p-3 text-blue-700"><Layers3 className="h-5 w-5" /></div>
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">Finance · Payment Batch</div>
+                <h1 className="mt-1 text-xl font-black text-slate-900">Ajukan koreksi Payment Batch</h1>
+                <p className="mt-1 text-sm text-slate-600">Periksa nomor batch dan isi nilai koreksi yang diperlukan. Pengajuan akan dikirim kepada seluruh pejabat approval yang ditunjuk pada voucher.</p>
+              </div>
+            </div>
+            <div className="rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 sm:min-w-56">
+              <div className="text-[10px] font-bold uppercase tracking-wide text-blue-700">Nomor Batch Voucher</div>
+              <div className="mt-1 font-mono text-sm font-black text-slate-900">{paymentBatchPvReference(correctionBatch)}</div>
+            </div>
+          </div>
+        </section>
+
+        {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>}
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <p className="text-sm leading-6 text-slate-600">
+            Tanggal cetak hanya mengubah dokumen, bukan tanggal transaksi. Bank Charge yang disetujui memperbarui batch yang sama dan sumber Accounting. Voucher tetap PAID dan tidak dibuat pembayaran baru.
+          </p>
+          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            <label className="block text-sm font-semibold text-slate-700">Tanggal pada dokumen cetak <span className="font-normal text-slate-500">(opsional)</span>
+              <input type="date" value={correctionDate} onChange={(event) => setCorrectionDate(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
+            </label>
+            <label className="block text-sm font-semibold text-slate-700">Bank Charge yang benar <span className="font-normal text-slate-500">(opsional, {correctionBatch.currency})</span>
+              <input
+                type="number"
+                min="0"
+                step={correctionBatch.currency === 'IDR' ? '1' : '0.01'}
+                value={correctionBankCharge}
+                onChange={(event) => setCorrectionBankCharge(event.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                placeholder="Kosongkan jika tidak dikoreksi"
+              />
+              <span className="mt-1.5 block text-xs font-normal text-slate-500">Bank Charge saat ini: {money(correctionBatch.bankCharge || 0, correctionBatch.currency)}.</span>
+              {correctionBatch.currency === 'USD' && (
+                <span className="mt-1 block text-xs font-normal text-slate-500">
+                  {isLoadingCorrectionRate
+                    ? 'Memuat kurs historis tanggal transaksi...'
+                    : correctionBankChargeRate
+                      ? `Kurs pembukuan ${correctionBankChargeRate.date}: 1 USD = IDR ${new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }).format(correctionBankChargeRate.rate)}`
+                      : correctionBankChargeRateError
+                        ? <span role="alert" className="text-red-700">{correctionBankChargeRateError}</span>
+                        : 'Kurs historis tanggal transaksi belum tersedia.'}
+                </span>
+              )}
+            </label>
+            <label className="block text-sm font-semibold text-slate-700 sm:col-span-2">Alasan koreksi <span className="text-red-600">*</span>
+              <textarea required maxLength={1000} value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} rows={4} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" placeholder="Jelaskan kesalahan dan nilai yang benar." />
+            </label>
+          </div>
+          <div className="mt-6 flex flex-col-reverse justify-end gap-2 border-t border-slate-100 pt-4 sm:flex-row">
+            <button type="button" disabled={isSubmittingCorrection} onClick={() => { setCorrectionBatchId(null); setCorrectionDate(''); setCorrectionBankCharge(''); setCorrectionReason(''); setError(''); }} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">Batal</button>
+            <button type="button" disabled={isSubmittingCorrection || (!correctionDate && !correctionBankCharge.trim()) || !correctionReason.trim()} onClick={() => { void submitCorrection(); }} className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{isSubmittingCorrection ? 'Mengirim...' : 'Ajukan koreksi'}</button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -365,8 +535,8 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="font-bold text-slate-900">Konfirmasi pembayaran</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <label className="text-xs font-semibold text-slate-600">Tanggal transfer
-              <input type="date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800" />
+            <label className="text-xs font-semibold text-slate-600">Tanggal transfer <span className="text-red-600">*</span>
+              <input type="date" required value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800" />
             </label>
             <label className="text-xs font-semibold text-slate-600">Rekening sumber
               <select value={bankAccountId} onChange={(event) => setBankAccountId(event.target.value)} disabled={!firstVoucher} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800">
@@ -418,7 +588,7 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
               {!proof && <span className="mt-1 block text-[11px] text-slate-500">Bukti bersifat opsional, sama seperti proses pembayaran yang ada.</span>}
             </label>
           </div>
-          <button type="button" onClick={() => { void submitBatch(); }} disabled={isSubmitting || selected.length < 1 || selected.length !== selectedIds.length} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">
+          <button type="button" onClick={() => { void submitBatch(); }} disabled={isSubmitting || !paymentDate || selected.length < 1 || selected.length !== selectedIds.length} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">
             <CreditCard className="h-4 w-4" />{isSubmitting ? 'Memproses...' : 'Konfirmasi satu transfer'}
           </button>
         </div>
@@ -432,54 +602,166 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
         {orderedBatches.length === 0 ? (
           <div className="p-6 text-sm text-slate-500">Belum ada Payment Batch.</div>
         ) : (
-          <div className="divide-y divide-slate-100">
-          {orderedBatches.map((batch) => (
-              <details key={batch.id} className="p-4">
-                <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3">
-                  <span className="flex items-center gap-2 font-mono font-bold text-slate-900"><CheckCircle2 className="h-4 w-4 text-emerald-600" />PV batch {paymentBatchPvReference(batch)}</span>
-                  <span className="text-xs text-slate-500">{formatDateDisplay(batch.paymentDate)} · {batch.branchName}</span>
-                  <span className="text-sm font-bold text-slate-900">{money(batch.totalAmount, batch.currency)}</span>
-                </summary>
-                <div className="mt-4">
-                  <button
-                    type="button"
-                    onClick={() => handlePrintBatchReceipt(batch)}
-                    aria-label={`Cetak bukti pembayaran batch PV ${paymentBatchPvReference(batch)}`}
-                    className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
-                  >
-                    <Printer className="h-3.5 w-3.5" /> Cetak Bukti Pembayaran Gabungan
-                  </button>
-                </div>
-                <div className="mt-4 grid gap-2 text-xs text-slate-600 sm:grid-cols-2">
-                  <div>Transfer ke vendor: <strong>{money(batch.totalAmount, batch.currency)}</strong></div>
-                  <div>Bank Charge: <strong>{money(batch.bankCharge || 0, batch.currency)}</strong></div>
-                  <div>Total debit rekening sumber: <strong>{money(batch.totalAmount + (batch.bankCharge || 0), batch.currency)}</strong></div>
-                  <div>Vendor: <strong>{batch.vendorName}</strong></div>
-                  <div>Tujuan: <strong>{batch.paidTo} · {batch.bankName} · {batch.accountNumber}</strong></div>
-                  <div>Rekening sumber: <strong>{batch.sourceBankName} · {batch.sourceAccountNumber}</strong></div>
-                  <div>Diproses oleh: <strong>{batch.paidBy}</strong>{batch.bankTransferReference ? ` · Ref: ${batch.bankTransferReference}` : ''}</div>
-                  {batch.paymentProofDataUrl && (
-                    <a href={batch.paymentProofDataUrl} download={batch.paymentProofName || `payment-${paymentBatchPvReference(batch)}-proof`} className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:text-blue-900">
-                      <ExternalLink className="h-3.5 w-3.5" />Buka bukti transfer {batch.paymentProofName ? `(${batch.paymentProofName})` : ''}
-                    </a>
-                  )}
-                </div>
-                <div className="mt-4 overflow-x-auto">
-                  <table className="w-full min-w-[520px] text-left text-xs">
-                    <thead className="text-[10px] uppercase text-slate-500"><tr><th className="py-2">Request Number</th><th className="py-2">Branch · Job</th><th className="py-2 text-right">Alokasi</th></tr></thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {batch.allocations.map((allocation) => (
-                        <tr key={allocation.voucherId}>
-                          <td className="py-2 font-mono">{allocation.requestNumber}{allocation.voucherNumber && <div className="text-[10px] text-slate-500">PV per voucher lama: {allocation.voucherNumber}</div>}</td>
-                          <td className="py-2">{allocation.branchName} · {allocation.jobNumbers.join(', ') || 'Operasional'}</td>
-                          <td className="py-2 text-right font-mono">{money(allocation.amount, batch.currency)}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left text-xs">
+              <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Nomor Batch Voucher</th>
+                  <th className="px-4 py-3">Date PAID</th>
+                  <th className="px-4 py-3 text-right">Nominal</th>
+                  <th className="px-4 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {paginatedBatches.map((batch) => {
+                  const isExpanded = expandedBatchId === batch.id;
+                  const detailsId = `payment-batch-details-${batch.id}`;
+                  const latestCorrection = batch.correctionRequests?.[batch.correctionRequests.length - 1];
+                  const pendingCorrection = batch.correctionRequests?.find((correction) => correction.status === 'PENDING');
+                  const approvedCorrection = getLatestApprovedPaymentBatchPrintCorrection(batch);
+                  const approvedBankChargeCorrection = getLatestApprovedPaymentBatchBankChargeCorrection(batch);
+                  return (
+                    <React.Fragment key={batch.id}>
+                      <tr className="hover:bg-slate-50">
+                        <td className="px-4 py-3 font-mono font-bold text-slate-900">
+                          <span className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />{paymentBatchPvReference(batch)}</span>
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">
+                          {formatDateDisplay(batch.paidAt || batch.paymentDate)}
+                          <span className="mt-1 block text-[10px] text-slate-400">{batch.branchName}</span>
+                        </td>
+                        <td className="px-4 py-3 text-right font-bold text-slate-900">{money(batch.totalAmount, batch.currency)}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedBatchId((current) => current === batch.id ? null : batch.id)}
+                              aria-expanded={isExpanded}
+                              aria-controls={detailsId}
+                              className="rounded-lg border border-slate-200 px-3 py-2 font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              {isExpanded ? 'Tutup' : 'Rincian'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePrintBatchReceipt(batch)}
+                              aria-label={`Cetak bukti pembayaran batch PV ${paymentBatchPvReference(batch)}`}
+                              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white shadow-sm transition hover:bg-blue-700"
+                            >
+                              <Printer className="h-3.5 w-3.5" />Cetak
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!!pendingCorrection}
+                              onClick={() => {
+                                setError('');
+                                setMessage('');
+                                setCorrectionBatchId(batch.id);
+                                setCorrectionDate('');
+                                setCorrectionBankCharge('');
+                                setCorrectionBankChargeRate(null);
+                                setCorrectionBankChargeRateError('');
+                                setCorrectionReason('');
+                              }}
+                              title={pendingCorrection ? 'Koreksi masih menunggu approval.' : 'Ajukan koreksi tanggal cetak atau Bank Charge'}
+                              className="rounded-lg border border-amber-300 px-3 py-2 font-semibold text-amber-800 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              Koreksi
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      {isExpanded && (
+                        <tr id={detailsId}>
+                          <td colSpan={4} className="bg-slate-50 px-4 py-4">
+                            <div className="grid gap-2 text-xs text-slate-600 sm:grid-cols-2">
+                              <div>Transfer ke vendor: <strong>{money(batch.totalAmount, batch.currency)}</strong></div>
+                              <div>Bank Charge: <strong>{money(batch.bankCharge || 0, batch.currency)}</strong></div>
+                              <div>Total debit rekening sumber: <strong>{money(batch.totalAmount + (batch.bankCharge || 0), batch.currency)}</strong></div>
+                              <div>Vendor: <strong>{batch.vendorName}</strong></div>
+                              <div>Tujuan: <strong>{batch.paidTo} · {batch.bankName} · {batch.accountNumber}</strong></div>
+                              <div>Rekening sumber: <strong>{batch.sourceBankName} · {batch.sourceAccountNumber}</strong></div>
+                              <div>Diproses oleh: <strong>{batch.paidBy}</strong>{batch.bankTransferReference ? ` · Ref: ${batch.bankTransferReference}` : ''}</div>
+                              {approvedCorrection && <div className="sm:col-span-2">Koreksi tanggal cetak disetujui: <strong>{formatDateDisplay(approvedCorrection.correctedPrintDate)}</strong> · Tanggal transaksi dan jurnal tetap {formatDateDisplay(batch.paymentDate)}.</div>}
+                              {approvedBankChargeCorrection && (
+                                <div className="sm:col-span-2">Bank Charge dikoreksi setelah approval menjadi <strong>{money(batch.bankCharge, batch.currency)}</strong>; voucher tetap PAID dan sumber Accounting menggunakan batch ini.</div>
+                              )}
+                              {latestCorrection && (
+                                <div className={`sm:col-span-2 ${latestCorrection.status === 'REJECTED' ? 'text-rose-700' : latestCorrection.status === 'APPROVED' ? 'text-emerald-700' : 'text-amber-700'}`}>
+                                  Status koreksi terakhir: <strong>{latestCorrection.status === 'PENDING' ? `Menunggu approval (${latestCorrection.decisions.length}/${latestCorrection.requiredApprovers.length})` : latestCorrection.status === 'APPROVED' ? 'Disetujui' : 'Ditolak'}</strong>
+                                  {latestCorrection.status === 'REJECTED' && latestCorrection.decisions.filter((decision) => decision.decision === 'REJECTED').map((decision) => ` · ${decision.name}: ${decision.note}`).join('')}
+                                </div>
+                              )}
+                              {batch.paymentProofDataUrl && (
+                                <a href={batch.paymentProofDataUrl} download={batch.paymentProofName || `payment-${paymentBatchPvReference(batch)}-proof`} className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:text-blue-900">
+                                  <ExternalLink className="h-3.5 w-3.5" />Buka bukti transfer {batch.paymentProofName ? `(${batch.paymentProofName})` : ''}
+                                </a>
+                              )}
+                            </div>
+                            <div className="mt-4 overflow-x-auto">
+                              <table className="w-full min-w-[520px] text-left text-xs">
+                                <thead className="text-[10px] uppercase text-slate-500"><tr><th className="py-2">Request Number</th><th className="py-2">Branch · Job</th><th className="py-2 text-right">Alokasi</th></tr></thead>
+                                <tbody className="divide-y divide-slate-200">
+                                  {batch.allocations.map((allocation) => (
+                                    <tr key={allocation.voucherId}>
+                                      <td className="py-2 font-mono">{allocation.requestNumber}{allocation.voucherNumber && <div className="text-[10px] text-slate-500">PV per voucher lama: {allocation.voucherNumber}</div>}</td>
+                                      <td className="py-2">{allocation.branchName} · {allocation.jobNumbers.join(', ') || 'Operasional'}</td>
+                                      <td className="py-2 text-right font-mono">{money(allocation.amount, batch.currency)}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </td>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </details>
-            ))}
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {orderedBatches.length > 0 && (
+          <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-xs text-slate-500 sm:flex-row">
+            <span>
+              Menampilkan {(currentHistoryPage - 1) * PAYMENT_BATCH_HISTORY_PAGE_SIZE + 1}–{Math.min(currentHistoryPage * PAYMENT_BATCH_HISTORY_PAGE_SIZE, orderedBatches.length)} dari {orderedBatches.length} transaksi
+            </span>
+            <nav aria-label="Pagination riwayat Payment Batch" className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => { setHistoryPage((page) => Math.max(1, page - 1)); setExpandedBatchId(null); }}
+                disabled={currentHistoryPage === 1}
+                aria-label="Halaman sebelumnya"
+                className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronLeft size={15} />
+              </button>
+              {Array.from({ length: historyPageGroupEnd - historyPageGroupStart + 1 }, (_, index) => historyPageGroupStart + index).map((pageNumber) => (
+                <button
+                  key={pageNumber}
+                  type="button"
+                  onClick={() => { setHistoryPage(pageNumber); setExpandedBatchId(null); }}
+                  aria-current={currentHistoryPage === pageNumber ? 'page' : undefined}
+                  className={`min-w-9 rounded-lg border px-3 py-2 font-semibold ${
+                    currentHistoryPage === pageNumber
+                      ? 'border-blue-600 bg-blue-600 text-white'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {pageNumber}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => { setHistoryPage((page) => Math.min(historyPageCount, page + 1)); setExpandedBatchId(null); }}
+                disabled={currentHistoryPage === historyPageCount}
+                aria-label="Halaman berikutnya"
+                className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronRight size={15} />
+              </button>
+            </nav>
           </div>
         )}
       </section>

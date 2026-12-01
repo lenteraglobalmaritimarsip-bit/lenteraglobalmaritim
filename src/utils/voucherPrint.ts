@@ -2,7 +2,7 @@ import { PaymentVoucher } from '../types';
 import { db } from '../db/storage';
 import { formatDateDisplay } from './date';
 import { getPublicLogoUrl } from './logo';
-import { getPaymentVoucherPphLabel } from './paymentVoucherTax';
+import { getPaymentVoucherPphLabel, getPaymentVoucherVatLabel, getPaymentVoucherVatRate } from './paymentVoucherTax';
 import { isAndroidApp } from '../lib/androidNative';
 import { printHtmlDocument } from './printHtmlInFrame';
 
@@ -31,7 +31,7 @@ export interface PrintableVoucher {
   paidTo: string;
   bankName: string;
   accountNumber: string;
-  items: Pick<PaymentVoucher['items'][number], 'jobNumber' | 'documentType' | 'documentNumber' | 'customerName' | 'itemService' | 'amount' | 'vatAmount' | 'total' | 'pphRate' | 'pph23Applied' | 'pph23Amount' | 'paidAmount'>[];
+  items: Pick<PaymentVoucher['items'][number], 'jobNumber' | 'documentType' | 'documentNumber' | 'customerName' | 'itemService' | 'amount' | 'vatApplied' | 'vatRate' | 'vatAmount' | 'total' | 'pphRate' | 'pph23Applied' | 'pph23Amount' | 'paidAmount'>[];
 }
 
 // Returns an error message, or null when the print window opened.
@@ -64,7 +64,8 @@ export const printPaymentVoucher = (voucher: PrintableVoucher): string | null =>
   const bodyRows = voucher.items.map((row, index) => {
     const pphRate = row.pphRate ?? (row.pph23Applied ? 0.02 : 0);
     const job = jobsById.get(row.jobNumber);
-    return `<tr><td class="c">${index + 1}</td><td>${escapeHtml(row.jobNumber)}</td>${jobInfo === 'JOB_VESSEL' ? `<td>${escapeHtml(row.documentType && row.documentNumber ? `${row.documentType}: ${row.documentNumber}` : '-')}</td>` : ''}${includeCustomerColumn ? `<td>${escapeHtml(row.customerName)}</td>` : ''}${includePortColumn ? `<td>${escapeHtml(job?.portName || '-')}</td>` : ''}<td>${escapeHtml(row.itemService)}</td><td class="r">${money(row.amount, currency)}</td><td class="r">${money(row.vatAmount, currency)}</td><td class="r">${money(row.total, currency)}</td><td class="r">${pphRate ? `${escapeHtml(getPaymentVoucherPphLabel(pphRate))}<br />` : ''}${money(row.pph23Amount, currency)}</td><td class="r b">${money(row.paidAmount, currency)}</td></tr>`;
+    const vatRate = getPaymentVoucherVatRate(row);
+    return `<tr><td class="c">${index + 1}</td><td>${escapeHtml(row.jobNumber)}</td>${jobInfo === 'JOB_VESSEL' ? `<td>${escapeHtml(row.documentType && row.documentNumber ? `${row.documentType}: ${row.documentNumber}` : '-')}</td>` : ''}${includeCustomerColumn ? `<td>${escapeHtml(row.customerName)}</td>` : ''}${includePortColumn ? `<td>${escapeHtml(job?.portName || '-')}</td>` : ''}<td>${escapeHtml(row.itemService)}</td><td class="r">${money(row.amount, currency)}</td><td class="r">${escapeHtml(getPaymentVoucherVatLabel(vatRate))}<br />${money(row.vatAmount, currency)}</td><td class="r">${money(row.total, currency)}</td><td class="r">${pphRate ? `${escapeHtml(getPaymentVoucherPphLabel(pphRate))}<br />` : ''}${money(row.pph23Amount, currency)}</td><td class="r b">${money(row.paidAmount, currency)}</td></tr>`;
   }).join('');
   const metaField = (label: string, value: string) => label
     ? `<td class="k">${label}</td><td class="separator">:</td><td>${value}</td>`

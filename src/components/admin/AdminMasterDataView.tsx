@@ -1734,42 +1734,6 @@ export const AdminMasterDataView: React.FC<AdminMasterDataViewProps> = ({
               </tbody>
               </table>
             </div>
-            <div className="flex items-center justify-center gap-1">
-              <button
-                type="button"
-                onClick={() => setFixTariffPage((page) => Math.max(1, page - 1))}
-                disabled={currentFixTariffPage === 1}
-                className="rounded border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Back
-              </button>
-              {Array.from(
-                { length: fixTariffPageGroupEnd - fixTariffPageGroupStart + 1 },
-                (_, index) => fixTariffPageGroupStart + index
-              ).map((page) => (
-                <button
-                  key={page}
-                  type="button"
-                  onClick={() => setFixTariffPage(page)}
-                  aria-current={currentFixTariffPage === page ? 'page' : undefined}
-                  className={`rounded border px-3 py-1.5 text-xs ${
-                    currentFixTariffPage === page
-                      ? 'border-violet-500 bg-violet-50 font-semibold text-violet-600'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  {page}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => setFixTariffPage((page) => Math.min(fixTariffPageCount, page + 1))}
-                disabled={currentFixTariffPage === fixTariffPageCount}
-                className="rounded border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Next
-              </button>
-            </div>
           </div>
         )}
 
@@ -1816,42 +1780,6 @@ export const AdminMasterDataView: React.FC<AdminMasterDataViewProps> = ({
                   ))}
               </tbody>
               </table>
-            </div>
-            <div className="flex items-center justify-center gap-1">
-              <button
-                type="button"
-                onClick={() => setExpensesItemPage((page) => Math.max(1, page - 1))}
-                disabled={currentExpensesItemPage === 1}
-                className="rounded border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Back
-              </button>
-              {Array.from(
-                { length: expensesItemPageGroupEnd - expensesItemPageGroupStart + 1 },
-                (_, index) => expensesItemPageGroupStart + index
-              ).map((page) => (
-                <button
-                  key={page}
-                  type="button"
-                  onClick={() => setExpensesItemPage(page)}
-                  aria-current={currentExpensesItemPage === page ? 'page' : undefined}
-                  className={`rounded border px-3 py-1.5 text-xs ${
-                    currentExpensesItemPage === page
-                      ? 'border-violet-500 bg-violet-50 font-semibold text-violet-600'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  {page}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => setExpensesItemPage((page) => Math.min(expensesItemPageCount, page + 1))}
-                disabled={currentExpensesItemPage === expensesItemPageCount}
-                className="rounded border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Next
-              </button>
             </div>
           </div>
         )}
@@ -2103,6 +2031,84 @@ export const AdminMasterDataView: React.FC<AdminMasterDataViewProps> = ({
           </div>
         )}
       </div>}
+
+      {!isFormOpen && activeTab === 'FIX_TARIFF' && (
+        <div className="flex items-center justify-center gap-1">
+          <button
+            type="button"
+            onClick={() => setFixTariffPage((page) => Math.max(1, page - 1))}
+            disabled={currentFixTariffPage === 1}
+            className="rounded border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Back
+          </button>
+          {Array.from(
+            { length: fixTariffPageGroupEnd - fixTariffPageGroupStart + 1 },
+            (_, index) => fixTariffPageGroupStart + index
+          ).map((page) => (
+            <button
+              key={page}
+              type="button"
+              onClick={() => setFixTariffPage(page)}
+              aria-current={currentFixTariffPage === page ? 'page' : undefined}
+              className={`rounded border px-3 py-1.5 text-xs ${
+                currentFixTariffPage === page
+                  ? 'border-violet-500 bg-violet-50 font-semibold text-violet-600'
+                  : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {page}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setFixTariffPage((page) => Math.min(fixTariffPageCount, page + 1))}
+            disabled={currentFixTariffPage === fixTariffPageCount}
+            className="rounded border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Next
+          </button>
+        </div>
+      )}
+
+      {!isFormOpen && activeTab === 'EXPENSES_ITEM' && (
+        <div className="flex items-center justify-center gap-1">
+          <button
+            type="button"
+            onClick={() => setExpensesItemPage((page) => Math.max(1, page - 1))}
+            disabled={currentExpensesItemPage === 1}
+            className="rounded border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Back
+          </button>
+          {Array.from(
+            { length: expensesItemPageGroupEnd - expensesItemPageGroupStart + 1 },
+            (_, index) => expensesItemPageGroupStart + index
+          ).map((page) => (
+            <button
+              key={page}
+              type="button"
+              onClick={() => setExpensesItemPage(page)}
+              aria-current={currentExpensesItemPage === page ? 'page' : undefined}
+              className={`rounded border px-3 py-1.5 text-xs ${
+                currentExpensesItemPage === page
+                  ? 'border-violet-500 bg-violet-50 font-semibold text-violet-600'
+                  : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {page}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setExpensesItemPage((page) => Math.min(expensesItemPageCount, page + 1))}
+            disabled={currentExpensesItemPage === expensesItemPageCount}
+            className="rounded border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Next
+          </button>
+        </div>
+      )}
 
       {/* Generic Master Data Edit Modal */}
       {editingMaster && (

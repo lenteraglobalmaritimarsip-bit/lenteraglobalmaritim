@@ -138,7 +138,7 @@ export const QuotesListView: React.FC<QuotesListViewProps> = ({ jobCalls, vessel
             return (
               <tr key={job.jobId} className="transition-colors hover:bg-slate-800/60">
                 <td className="break-words p-2 font-mono font-bold text-slate-400">{enablePagination ? (currentQuotePage - 1) * quotePageSize + index + 1 : index + 1}</td>
-                <td className="break-words p-2 text-center font-mono font-bold text-cyan-300">{job.inquiry.inquiryNo}</td>
+                <td className="break-words p-2 text-center font-mono font-bold text-black">{job.inquiry.inquiryNo}</td>
                 <td className="break-words p-2 text-center font-mono font-bold text-black">{job.jobId}</td>
                 <td className="break-words p-2 text-slate-300">{formatDateDisplay(job.quotation?.epda?.date)}</td>
                 <td className="break-words p-2 font-mono text-slate-300">{vessel?.imoNumber || '-'}</td>
@@ -228,7 +228,7 @@ export const QuotesListView: React.FC<QuotesListViewProps> = ({ jobCalls, vessel
             <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-y border-slate-100 py-2 text-xs">
               <div>
                 <span className="block text-[10px] font-semibold uppercase text-slate-500">Req Inquiry</span>
-                <span className="break-all font-mono font-semibold text-sky-700">{job.inquiry.inquiryNo}</span>
+                <span className="break-all font-mono font-semibold text-black">{job.inquiry.inquiryNo}</span>
               </div>
               <div>
                 <span className="block text-[10px] font-semibold uppercase text-slate-500">Reg Vessel Call</span>

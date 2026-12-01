@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, Calculator, ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import ExcelJS from 'exceljs';
-import { AccountsReceivableEntry, BankAccount, Currency, JobCall, PaymentVoucher, PaymentVoucherItem, PrincipalReceipt } from '../../types';
+import { AccountsReceivableEntry, BankAccount, Currency, JobCall, PaymentBatch, PaymentVoucher, PaymentVoucherItem, PrincipalReceipt } from '../../types';
 import { loadAccountsReceivableHistory } from '../../lib/api';
 import { formatDateDisplay, toLocalISODate } from '../../utils/date';
 import { DateInput } from '../shared/DateInput';
@@ -12,6 +12,7 @@ import { getPaymentVoucherPphRate } from '../../utils/paymentVoucherTax';
 
 interface FinanceRecapViewProps {
   paymentVouchers: PaymentVoucher[];
+  paymentBatches: PaymentBatch[];
   jobCalls: JobCall[];
   bankAccounts: BankAccount[];
   branchName: string;
@@ -242,6 +243,44 @@ const toExpenseRow = (
   };
 };
 
+const toPaymentBatchBankChargeRow = (
+  batch: PaymentBatch,
+): ExpenseRow => {
+  const exchangeRate = batch.currency === 'USD'
+    ? Number(batch.bankChargeExchangeRateUSDToIDR) || 0
+    : 1;
+  const amount = Number(batch.bankCharge) || 0;
+  return {
+    id: `${batch.id}-BANK-CHARGE`,
+    date: String(batch.paymentDate).slice(0, 10),
+    arApNumber: batch.batchNumber,
+    voucherNo: batch.batchNumber,
+    requestNo: batch.batchNumber,
+    vendor: 'Bank Charge',
+    jobInfo: 'Operasional',
+    jobNumbers: '-',
+    fdaNo: '-',
+    bank: batch.sourceBankName || '-',
+    remittanceAccountName: batch.sourceAccountName || '-',
+    accountNumber: batch.sourceAccountNumber || '-',
+    remittanceBank: batch.sourceBankName || '-',
+    remittanceAccountNumber: batch.sourceAccountNumber || '-',
+    paid: amount,
+    surcharge: 0,
+    other: 0,
+    total: amount,
+    items: [],
+    vat: 0,
+    pph23: 0,
+    currency: batch.currency,
+    exchangeRate,
+    exchangeRateDate: batch.paymentDate,
+    totalInIDR: batch.currency === 'IDR' ? amount : exchangeRate > 0 ? amount * exchangeRate : null,
+    description: `Bank Charge Payment Batch ${batch.batchNumber}`,
+    paidBy: batch.paidBy,
+  };
+};
+
 const toPrincipalRefundExpenseRow = (job: JobCall, receipt: PrincipalReceipt): ExpenseRow => {
   const currency = receipt.currency || job.currency || 'IDR';
   const refundAmount = Number(receipt.refundAmount) || 0;
@@ -286,7 +325,7 @@ const toPrincipalRefundExpenseRow = (job: JobCall, receipt: PrincipalReceipt): E
 
 const sumBy = <T,>(rows: T[], pick: (row: T) => number) => rows.reduce((total, row) => total + pick(row), 0);
 
-export const FinanceRecapView: React.FC<FinanceRecapViewProps> = ({ paymentVouchers, jobCalls, bankAccounts, branchName }) => {
+export const FinanceRecapView: React.FC<FinanceRecapViewProps> = ({ paymentVouchers, paymentBatches, jobCalls, bankAccounts, branchName }) => {
   const [startDate, setStartDate] = useState(() => rangeForMonth(0).from);
   const [endDate, setEndDate] = useState(() => rangeForMonth(0).to);
   const [entries, setEntries] = useState<AccountsReceivableEntry[]>([]);
@@ -366,13 +405,16 @@ export const FinanceRecapView: React.FC<FinanceRecapViewProps> = ({ paymentVouch
       .flatMap(getPaymentVoucherPaymentEvents)
       .filter((voucher) => Boolean(voucher.paidAt))
       .map((voucher) => toExpenseRow(voucher, jobsById, bankAccountsById));
+    const bankChargeExpenses = paymentBatches
+      .filter((batch) => Number(batch.bankCharge) > 0 && Number(batch.bankChargeExchangeRateUSDToIDR) > 0)
+      .map(toPaymentBatchBankChargeRow);
     const refundExpenses = jobCalls.flatMap((job) => (job.principalReceipts || [])
       .filter((receipt) => receipt.refundStatus === 'PAID')
       .map((receipt) => toPrincipalRefundExpenseRow(job, receipt)));
-    return [...voucherExpenses, ...refundExpenses]
+    return [...voucherExpenses, ...bankChargeExpenses, ...refundExpenses]
       .filter((row) => /^\d{4}-\d{2}-\d{2}$/.test(row.date) && inRange(row.date))
       .sort((a, b) => a.date.localeCompare(b.date) || a.requestNo.localeCompare(b.requestNo));
-  }, [bankAccounts, jobCalls, paymentVouchers, inRange, invalidRange]);
+  }, [bankAccounts, jobCalls, paymentBatches, paymentVouchers, inRange, invalidRange]);
 
   const totals = useMemo(() => {
     const inIDR = sumBy<IncomeRow>(incomeRows, (row) => row.idr);
