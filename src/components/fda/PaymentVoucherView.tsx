@@ -41,6 +41,8 @@ interface VoucherRow {
   vatApplied: boolean;
   vatRate: number;
   pphRate: number;
+  pphManual: boolean;
+  manualPphAmount: number;
 }
 
 const PPH_RATES = [
@@ -72,24 +74,33 @@ const newRow = (): VoucherRow => ({
   vatApplied: false,
   vatRate: 0,
   pphRate: 0,
+  pphManual: false,
+  manualPphAmount: 0,
 });
+
+const roundCurrencyAmount = (value: number, currency: Currency) => currency === 'IDR'
+  ? Math.ceil(value || 0)
+  : Math.round(((value || 0) + Number.EPSILON) * 100) / 100;
 
 const money = (value: number, currency: Currency = 'IDR') => currency === 'USD'
   ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value || 0)
-  : new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value || 0);
+  : new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(Math.ceil(value || 0));
 
-const calculate = (row: VoucherRow) => {
-  const vatAmount = row.vatApplied ? row.amount * row.vatRate : 0;
-  const total = row.amount + vatAmount;
-  const pph23Amount = row.amount * row.pphRate;
+const calculate = (row: VoucherRow, currency: Currency) => {
+  const amount = roundCurrencyAmount(row.amount, currency);
+  const vatAmount = row.vatApplied ? roundCurrencyAmount(amount * row.vatRate, currency) : 0;
+  const total = roundCurrencyAmount(amount + vatAmount, currency);
+  const pph23Amount = roundCurrencyAmount(row.pphManual ? row.manualPphAmount : amount * row.pphRate, currency);
   return { vatAmount, total, pph23Amount, paidAmount: total - pph23Amount };
 };
 
 const inputClass = 'w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 focus:border-slate-400 focus:outline-none';
 const readonlyClass = 'w-full rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-2 text-xs font-semibold text-slate-700';
 const MAX_REQUEST_ATTACHMENT_SIZE = 1024 * 1024;
+const newPaymentVoucherSubmissionId = () => `PV-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 interface VoucherDraft {
+  submissionId?: string;
   requestDate: string;
   currency: Currency;
   exchangeRateUSDToIDR: number | null;
@@ -133,6 +144,8 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
   );
   const [draftRestored, setDraftRestored] = useState(false);
   const [draftLoaded, setDraftLoaded] = useState(!!editingVoucher);
+  const [submissionId, setSubmissionId] = useState(newPaymentVoucherSubmissionId);
+  const [isSaving, setIsSaving] = useState(false);
   const [rows, setRows] = useState<VoucherRow[]>(() => editingVoucher
     ? editingVoucher.items.map((item) => ({
         id: item.id,
@@ -153,6 +166,8 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
         vatApplied: !!item.vatApplied,
         vatRate: item.vatRate ?? (item.vatApplied ? PAYMENT_VOUCHER_VAT_RATE : 0),
         pphRate: getPaymentVoucherPphRate(item),
+        pphManual: !!item.pphManual,
+        manualPphAmount: item.pph23Amount || 0,
       }))
     : []);
   const [entryRow, setEntryRow] = useState<VoucherRow>(newRow);
@@ -205,10 +220,12 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
     setEntryRow((current) => {
       const updated = { ...current, ...patch };
       if ('price' in patch || 'quantity' in patch) {
-        updated.amount = Math.round((updated.price * updated.quantity + Number.EPSILON) * 100) / 100;
+        updated.amount = roundCurrencyAmount(updated.price * updated.quantity, currency);
       } else if ('amount' in patch) {
-        updated.amount = Math.round((updated.amount + Number.EPSILON) * 100) / 100;
+        updated.amount = roundCurrencyAmount(updated.amount, currency);
         updated.price = updated.quantity ? updated.amount / updated.quantity : updated.amount;
+      } else if ('manualPphAmount' in patch) {
+        updated.manualPphAmount = roundCurrencyAmount(updated.manualPphAmount, currency);
       }
       return updated;
     });
@@ -240,6 +257,10 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
 
   const addEntryRow = () => {
     setError('');
+    if (entryRow.pphManual && entryRow.manualPphAmount < 0) {
+      setError('Nominal PPh manual tidak boleh kurang dari 0.');
+      return;
+    }
     const jobNumber = jobInfo === 'OPERASIONAL' ? operationalJobNumber : entryRow.jobNumber;
     if ((jobInfo === 'JOB_VESSEL' && !jobNumber.trim()) || (!operationalOnly && !entryRow.customerName.trim()) || !entryRow.itemService.trim() || entryRow.amount <= 0) {
       setError(operationalOnly
@@ -272,7 +293,7 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
     return duplicated ? `${value} (${item.vendorName})` : value;
   };
 
-  const grandTotal = rows.reduce((sum, row) => sum + calculate(row).paidAmount, 0);
+  const grandTotal = rows.reduce((sum, row) => sum + calculate(row, currency).paidAmount, 0);
 
   useEffect(() => {
     if (currency === 'IDR') {
@@ -338,6 +359,7 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
         const hasSavedManualVendor = !!(draft.manualVendorName || draft.manualPaidTo || draft.manualBankName || draft.manualAccountNumber);
         if (draft.rows.length === 0 && !draft.entryRow && !draft.vendorId && !hasSavedManualVendor && !draft.requestAttachmentDataUrl) return;
         setRequestDate(draft.requestDate || todayIso());
+        setSubmissionId(draft.submissionId || newPaymentVoucherSubmissionId());
         setCurrency(draft.currency || 'IDR');
         setExchangeRate(draft.exchangeRateUSDToIDR ?? null);
         setExchangeRateDate(draft.exchangeRateDate || '');
@@ -362,6 +384,8 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
           ...row,
           vatApplied: row.vatApplied ?? false,
           vatRate: row.vatRate ?? (row.vatApplied ? PAYMENT_VOUCHER_VAT_RATE : 0),
+          pphManual: row.pphManual ?? false,
+          manualPphAmount: row.manualPphAmount ?? 0,
           category: row.category || '',
           tariffType: row.tariffType || 'FIXED',
           price: row.price ?? row.amount ?? 0,
@@ -388,18 +412,19 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
 
   useEffect(() => {
     if (editingVoucher || !draftLoaded) return;
-    const hasEntryData = !!(entryRow.jobNumber || entryRow.documentNumber || entryRow.itemService || entryRow.amount || entryRow.customerName || entryRow.vatApplied || entryRow.pphRate);
+    const hasEntryData = !!(entryRow.jobNumber || entryRow.documentNumber || entryRow.itemService || entryRow.amount || entryRow.customerName || entryRow.vatApplied || entryRow.pphRate || entryRow.pphManual);
     const hasManualVendor = !!(manualVendor.vendorName.trim() || manualVendor.paidTo.trim() || manualVendor.bankName.trim() || manualVendor.accountNumber.trim());
     const isBlank = rows.length === 0 && !vendorId && !hasManualVendor && !hasEntryData && !requestAttachment;
     const saveDraft = isBlank
       ? dataApi.deleteUserData('voucher_draft')
-      : dataApi.saveUserData('voucher_draft', { requestDate, currency, exchangeRateUSDToIDR: exchangeRate, exchangeRateDate, requestedPaymentDate, jobInfo, vendorId, approvalTargetUserId, manualVendorName: manualVendor.vendorName, manualPaidTo: manualVendor.paidTo, manualBankName: manualVendor.bankName, manualAccountNumber: manualVendor.accountNumber, requestAttachmentName: requestAttachment?.name, requestAttachmentDataUrl: requestAttachment?.dataUrl, rows, entryRow, editingRowId } satisfies VoucherDraft);
+      : dataApi.saveUserData('voucher_draft', { submissionId, requestDate, currency, exchangeRateUSDToIDR: exchangeRate, exchangeRateDate, requestedPaymentDate, jobInfo, vendorId, approvalTargetUserId, manualVendorName: manualVendor.vendorName, manualPaidTo: manualVendor.paidTo, manualBankName: manualVendor.bankName, manualAccountNumber: manualVendor.accountNumber, requestAttachmentName: requestAttachment?.name, requestAttachmentDataUrl: requestAttachment?.dataUrl, rows, entryRow, editingRowId } satisfies VoucherDraft);
     void saveDraft.catch((error) => console.error('Gagal menyimpan draft voucher:', error));
-  }, [editingVoucher, draftLoaded, requestDate, currency, exchangeRate, exchangeRateDate, requestedPaymentDate, jobInfo, vendorId, approvalTargetUserId, manualVendor, requestAttachment, rows, entryRow, editingRowId]);
+  }, [editingVoucher, draftLoaded, submissionId, requestDate, currency, exchangeRate, exchangeRateDate, requestedPaymentDate, jobInfo, vendorId, approvalTargetUserId, manualVendor, requestAttachment, rows, entryRow, editingRowId]);
 
   const resetForm = () => {
     if (!editingVoucher) void dataApi.deleteUserData('voucher_draft').catch((error) => console.error('Gagal menghapus draft voucher:', error));
     setDraftRestored(false);
+    setSubmissionId(newPaymentVoucherSubmissionId());
     setRequestDate(todayIso());
     setCurrency('IDR');
     setExchangeRate(null);
@@ -472,13 +497,14 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
       bankName: vendorDetails.bankName,
       accountNumber: vendorDetails.accountNumber,
       omitCustomerColumn: operationalOnly,
-      items: rows.map((row) => ({ jobNumber: jobInfo === 'OPERASIONAL' ? operationalJobNumber : row.jobNumber, documentType: row.documentType, documentNumber: row.documentNumber, customerName: row.customerName, itemService: row.itemService, amount: row.amount, vatApplied: row.vatApplied, vatRate: row.vatRate, pphRate: row.pphRate, ...calculate(row) })),
+      items: rows.map((row) => ({ jobNumber: jobInfo === 'OPERASIONAL' ? operationalJobNumber : row.jobNumber, documentType: row.documentType, documentNumber: row.documentNumber, customerName: row.customerName, itemService: row.itemService, amount: roundCurrencyAmount(row.amount, currency), vatApplied: row.vatApplied, vatRate: row.vatRate, pphRate: row.pphManual ? 0 : row.pphRate, pphManual: row.pphManual, ...calculate(row, currency) })),
     });
     if (printError) setError(printError);
   };
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (isSaving) return;
     setError('');
     setMessage('');
     const approvalTarget = approverUsers.find((user) => user.id === approvalTargetUserId);
@@ -499,17 +525,21 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
       setError('Tambahkan minimal satu item sebelum menyimpan payment voucher.');
       return;
     }
-    if (entryRow.jobNumber.trim() || entryRow.documentNumber?.trim() || entryRow.itemService.trim() || entryRow.amount > 0 || entryRow.customerName.trim() || entryRow.vatApplied || entryRow.pphRate > 0) {
+    if (entryRow.jobNumber.trim() || entryRow.documentNumber?.trim() || entryRow.itemService.trim() || entryRow.amount > 0 || entryRow.customerName.trim() || entryRow.vatApplied || entryRow.pphRate > 0 || entryRow.pphManual) {
       setError('Tambahkan atau batalkan item yang sedang diisi sebelum menyimpan payment voucher.');
       return;
     }
-    const invalidRow = rows.findIndex((row) => {
-      const legacyCategoryMissing = editingVoucher?.items.some((item) => item.id === row.id && !item.category);
-      return (jobInfo === 'JOB_VESSEL' && !row.jobNumber.trim())
+    const invalidManualPphRow = rows.findIndex((row) => row.pphManual && row.manualPphAmount < 0);
+    if (invalidManualPphRow >= 0) {
+      setError(`Baris ${invalidManualPphRow + 1}: Nominal PPh manual tidak boleh kurang dari 0.`);
+      return;
+    }
+    const invalidRow = rows.findIndex((row) =>
+      (jobInfo === 'JOB_VESSEL' && !row.jobNumber.trim())
         || (!operationalOnly && !row.customerName.trim())
         || !row.itemService.trim()
-        || row.amount <= 0;
-    });
+        || row.amount <= 0,
+    );
     if (invalidRow >= 0) {
       const partyLabel = operationalOnly ? '' : jobInfo === 'JOB_VESSEL' ? 'Vessel name, ' : 'Customer, ';
       const jobNumberRequirement = jobInfo === 'JOB_VESSEL' ? 'JOB Number, ' : '';
@@ -529,16 +559,18 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
       quantity: row.quantity,
       unit: row.unit.trim(),
       remarks: row.remarks.trim(),
-      amount: row.amount,
+      amount: roundCurrencyAmount(row.amount, currency),
       vatApplied: row.vatApplied,
       vatRate: row.vatRate,
-      pph23Applied: row.pphRate > 0,
-      pphRate: row.pphRate,
+      pph23Applied: row.pphManual || row.pphRate > 0,
+      pphRate: row.pphManual ? 0 : row.pphRate,
+      pphManual: row.pphManual,
       ...(() => {
-        const result = calculate(row);
+        const result = calculate(row, currency);
         return { vatAmount: result.vatAmount, total: result.total, pph23Amount: result.pph23Amount, paidAmount: result.paidAmount };
       })(),
     }));
+    setIsSaving(true);
     try {
       if (editingVoucher) {
         await db.updatePaymentVoucher(editingVoucher.id, {
@@ -588,18 +620,21 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
           requestAttachmentName: requestAttachment.name,
           requestAttachmentDataUrl: requestAttachment.dataUrl,
         } : {}),
-      });
+      }, submissionId);
       setMessage(`Payment Voucher ${saved.requestNumber} berhasil dikirim kepada ${approvalTarget?.name || 'Manager'} untuk persetujuan.`);
       setSavedTick((tick) => tick + 1);
       resetForm();
       onDataSaved?.();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'Payment Voucher gagal disimpan.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
   return (
-    <form onSubmit={handleSave} className="space-y-5">
+    <form onSubmit={handleSave}>
+      <fieldset disabled={isSaving} className="min-w-0 space-y-5">
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">{editingVoucher ? 'Edit Form Request Payment' : 'Request Payment'}</div>
         <h1 className="mt-1 text-xl font-black text-slate-900 lg:text-2xl">FORM REQUEST PAYMENT VOUCHER</h1>
@@ -704,7 +739,7 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((row, index) => {
-                const result = calculate(row);
+                const result = calculate(row, currency);
                 const job = jobCalls.find((item) => item.jobId === row.jobNumber);
                 return (
                   <tr key={row.id} className="text-slate-700">
@@ -722,7 +757,7 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
                     <td className="p-2.5 text-right font-mono align-middle">
                       <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                         <span>{money(result.pph23Amount, currency)}</span>
-                        {row.pphRate > 0 && <span className="text-[9px] text-slate-500">{PPH_RATES.find((rate) => rate.value === row.pphRate)?.label.replace('PPh ', '')}</span>}
+                        {(row.pphManual || row.pphRate > 0) && <span className="text-[9px] text-slate-500">{row.pphManual ? 'Manual' : PPH_RATES.find((rate) => rate.value === row.pphRate)?.label.replace('PPh ', '')}</span>}
                       </div>
                     </td>
                     <td className="p-2.5 text-right font-mono font-bold">{money(result.paidAmount, currency)}</td>
@@ -779,7 +814,7 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
             </label>
             <label className="block">
               <span className="mb-1 block font-semibold text-slate-500">Amount ({currency})</span>
-              <input inputMode="decimal" value={entryRow.amount ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(entryRow.amount) : ''} onChange={(event) => updateEntryRow({ amount: parseTariffNumber(event.target.value) })} className={`${inputClass} text-right font-mono`} placeholder="0" />
+              <input inputMode="decimal" value={entryRow.amount ? new Intl.NumberFormat('en-US', { maximumFractionDigits: currency === 'IDR' ? 0 : 2 }).format(currency === 'IDR' ? Math.ceil(entryRow.amount) : entryRow.amount) : ''} onChange={(event) => updateEntryRow({ amount: parseTariffNumber(event.target.value) })} className={`${inputClass} text-right font-mono`} placeholder="0" />
             </label>
             <label className="block">
               <span className="mb-1 block font-semibold text-slate-500">Tarif VAT</span>
@@ -792,16 +827,37 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
             </label>
             <label className="block">
               <span className="mb-1 block font-semibold text-slate-500">Tarif PPh</span>
-              <select value={entryRow.pphRate} onChange={(event) => updateEntryRow({ pphRate: Number(event.target.value) })} className={inputClass}>{PPH_RATES.map((rate) => <option key={rate.value} value={rate.value}>{rate.label}</option>)}</select>
+              <select value={entryRow.pphManual ? 'MANUAL' : entryRow.pphRate} onChange={(event) => {
+                if (event.target.value === 'MANUAL') {
+                  updateEntryRow({ pphManual: true });
+                  return;
+                }
+                updateEntryRow({ pphManual: false, pphRate: Number(event.target.value) });
+              }} className={inputClass}>
+                {PPH_RATES.map((rate) => <option key={rate.value} value={rate.value}>{rate.label}</option>)}
+                <option value="MANUAL">Manual PPh</option>
+              </select>
             </label>
+            {entryRow.pphManual && (
+              <label className="block">
+                <span className="mb-1 block font-semibold text-slate-500">Nominal PPh ({currency})</span>
+                <input
+                  inputMode="decimal"
+                  value={entryRow.manualPphAmount ? new Intl.NumberFormat('en-US', { maximumFractionDigits: currency === 'IDR' ? 0 : 2 }).format(currency === 'IDR' ? Math.ceil(entryRow.manualPphAmount) : entryRow.manualPphAmount) : ''}
+                  onChange={(event) => updateEntryRow({ manualPphAmount: parseTariffNumber(event.target.value) })}
+                  className={`${inputClass} text-right font-mono`}
+                  placeholder="0"
+                />
+              </label>
+            )}
             <div className="rounded-lg border border-emerald-100 bg-emerald-50/70 p-3 sm:col-span-2 lg:col-span-4 xl:col-span-7">
               <div className="mb-2 text-[10px] font-bold uppercase tracking-wide text-emerald-800">Pratinjau Perhitungan</div>
               <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] sm:grid-cols-3 xl:grid-cols-6">
                 <div><span className="block text-slate-500">Amount</span><span className="font-mono font-semibold text-slate-800">{money(entryRow.amount, currency)}</span></div>
-                <div><span className="block text-slate-500">VAT {entryRow.vatRate > 0 ? PAYMENT_VOUCHER_VAT_RATES.find((rate) => rate.value === entryRow.vatRate)?.label : '0%'}</span><span className="font-mono font-semibold text-slate-800">{money(calculate(entryRow).vatAmount, currency)}</span></div>
-                <div><span className="block text-slate-500">Total</span><span className="font-mono font-semibold text-slate-800">{money(calculate(entryRow).total, currency)}</span></div>
-                <div><span className="block text-slate-500">PPH {entryRow.pphRate > 0 ? `(${PPH_RATES.find((rate) => rate.value === entryRow.pphRate)?.label.replace('PPh ', '')})` : ''}</span><span className="font-mono font-semibold text-rose-700">{money(calculate(entryRow).pph23Amount, currency)}</span></div>
-                <div className="sm:col-span-2 xl:col-span-2"><span className="block text-slate-500">Paid Amount</span><span className="font-mono font-black text-slate-900">{money(calculate(entryRow).paidAmount, currency)}</span></div>
+                <div><span className="block text-slate-500">VAT {entryRow.vatRate > 0 ? PAYMENT_VOUCHER_VAT_RATES.find((rate) => rate.value === entryRow.vatRate)?.label : '0%'}</span><span className="font-mono font-semibold text-slate-800">{money(calculate(entryRow, currency).vatAmount, currency)}</span></div>
+                <div><span className="block text-slate-500">Total</span><span className="font-mono font-semibold text-slate-800">{money(calculate(entryRow, currency).total, currency)}</span></div>
+                <div><span className="block text-slate-500">PPh {entryRow.pphManual ? 'Manual' : entryRow.pphRate > 0 ? `(${PPH_RATES.find((rate) => rate.value === entryRow.pphRate)?.label.replace('PPh ', '')})` : ''}</span><span className="font-mono font-semibold text-rose-700">{money(calculate(entryRow, currency).pph23Amount, currency)}</span></div>
+                <div className="sm:col-span-2 xl:col-span-2"><span className="block text-slate-500">Paid Amount</span><span className="font-mono font-black text-slate-900">{money(calculate(entryRow, currency).paidAmount, currency)}</span></div>
               </div>
             </div>
           </div>
@@ -846,8 +902,8 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
               </select>
               {approverUsers.length === 0 && <span role="status" className="mt-1 block text-[11px] text-rose-600">Tidak ada user Manager Branch atau Dirops aktif yang dapat dipilih.</span>}
             </label>
-            <button type="submit" disabled={approverUsers.length === 0} className="flex items-center justify-center gap-2 rounded-xl border border-emerald-600 bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50">
-              <Send className="h-4 w-4" /> Kirim Voucher
+            <button type="submit" disabled={isSaving || approverUsers.length === 0} className="flex items-center justify-center gap-2 rounded-xl border border-emerald-600 bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50">
+              <Send className="h-4 w-4" /> {isSaving ? 'Menyimpan...' : 'Kirim Voucher'}
             </button>
           </div>
         </section>
@@ -860,11 +916,12 @@ export const PaymentVoucherView: React.FC<PaymentVoucherViewProps> = ({ jobCalls
           </button>
         )}
         {(!operationalOnly || editingVoucher) && (
-          <button type="submit" className="flex items-center gap-2 rounded-xl border border-emerald-600 bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500">
-            {editingVoucher ? <Save className="h-4 w-4" /> : <Send className="h-4 w-4" />} {editingVoucher ? 'Simpan Perubahan' : 'Kirim Voucher'}
+          <button type="submit" disabled={isSaving} className="flex items-center gap-2 rounded-xl border border-emerald-600 bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50">
+            {editingVoucher ? <Save className="h-4 w-4" /> : <Send className="h-4 w-4" />} {isSaving ? 'Menyimpan...' : editingVoucher ? 'Simpan Perubahan' : 'Kirim Voucher'}
           </button>
         )}
       </div>
+      </fieldset>
     </form>
   );
 };

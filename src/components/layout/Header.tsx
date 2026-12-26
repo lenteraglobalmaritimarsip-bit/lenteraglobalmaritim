@@ -6,7 +6,7 @@ import {
 import { UserRole, JobCall, PaymentVoucher, ActiveTab, FdaReceivableEntry } from '../../types';
 import { AuthAccount, initials } from '../../auth';
 import { LogOut } from 'lucide-react';
-import { apiAuth, hrApi, HrPendingLeaveNotification, listPdaRevisionDrafts, listPendingPdaDrafts, loadFdaReceivableEntries, PdaDraft } from '../../lib/api';
+import { apiAuth, listPdaRevisionDrafts, listPendingPdaDrafts, loadFdaReceivableEntries, PdaDraft } from '../../lib/api';
 import { dataApi } from '../../lib/dataApi';
 
 interface HeaderProps {
@@ -49,7 +49,6 @@ export const Header: React.FC<HeaderProps> = ({
   const [readNotificationIds, setReadNotificationIds] = useState<string[]>([]);
   const [pendingPdaDrafts, setPendingPdaDrafts] = useState<PdaDraft[]>([]);
   const [pdaRevisionDrafts, setPdaRevisionDrafts] = useState<PdaDraft[]>([]);
-  const [pendingHrLeaveNotifications, setPendingHrLeaveNotifications] = useState<HrPendingLeaveNotification[]>([]);
   const [fdaReceivableNotifications, setFdaReceivableNotifications] = useState<FdaReceivableEntry[]>([]);
   useEffect(() => {
     let cancelled = false;
@@ -104,35 +103,6 @@ export const Header: React.FC<HeaderProps> = ({
   }, [currentRole]);
 
   useEffect(() => {
-    if (currentRole !== 'HR_ADMINISTRASI' && currentRole !== 'HR_ADMINISTRASI_LGF') {
-      setPendingHrLeaveNotifications([]);
-      return;
-    }
-
-    let cancelled = false;
-    const refreshHrLeaveNotifications = () => {
-      void hrApi.listPendingLeaveNotifications()
-        .then((requests) => {
-          if (!cancelled) setPendingHrLeaveNotifications(requests);
-        })
-        .catch((error: unknown) => {
-          console.error('Gagal memuat notifikasi surat masuk untuk HR:', error);
-        });
-    };
-    refreshHrLeaveNotifications();
-    const intervalId = window.setInterval(refreshHrLeaveNotifications, 30000);
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') refreshHrLeaveNotifications();
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      cancelled = true;
-      window.clearInterval(intervalId);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [currentRole]);
-
-  useEffect(() => {
     if (currentRole !== 'FDA') {
       setFdaReceivableNotifications([]);
       return;
@@ -166,10 +136,6 @@ export const Header: React.FC<HeaderProps> = ({
     FINANCE: { label:'FINANCE', desc:'Invoice, AP/AR & Closing', icon:DollarSign },
     ACCOUNTING: { label:'ACCOUNTING', desc:'Jurnal COA & Laporan Lintas Branch', icon:BookOpen },
     DIRECTOR: { label:'DIREKTUR', desc:'Executive Dashboard & Monitoring', icon:BookOpen },
-    HR_ADMINISTRASI: { label:'HR ADMINISTRASI', desc:'Administrasi pekerja seluruh cabang', icon:Briefcase },
-    PEKERJA: { label:'PEKERJA', desc:'Profil dan administrasi pribadi', icon:UserCircle2 },
-    HR_ADMINISTRASI_LGF: { label:'HR ADMINISTRASI LGF', desc:'Administrasi pekerja LGF', icon:Briefcase },
-    PEKERJA_LGF: { label:'PEKERJA LGF', desc:'Profil dan administrasi pribadi', icon:UserCircle2 },
   };
   const RoleIcon = roleMeta[currentRole].icon;
 
@@ -222,31 +188,6 @@ export const Header: React.FC<HeaderProps> = ({
           jobId: draft.jobId,
           tab: 'PDA_CREW_DETAIL',
           kind: 'WARNING',
-          requiresAction: true,
-        });
-      });
-    }
-
-    if (currentRole === 'HR_ADMINISTRASI' || currentRole === 'HR_ADMINISTRASI_LGF') {
-      const leaveTypeLabels: Record<HrPendingLeaveNotification['type'], string> = {
-        ANNUAL: 'Cuti Tahunan',
-        BUSINESS_TRAVEL: 'Perjalanan Dinas',
-        SICK: 'Sakit',
-        PERSONAL: 'Izin Pribadi',
-        OTHER: 'Izin Lainnya',
-      };
-      const dateFormatter = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
-      const formatLeaveDate = (value: string) => {
-        const date = new Date(`${value.slice(0, 10)}T00:00:00`);
-        return Number.isNaN(date.getTime()) ? value : dateFormatter.format(date);
-      };
-      pendingHrLeaveNotifications.forEach((request) => {
-        push({
-          id: `hr-leave-${request.id}`,
-          title: 'Surat permohonan masuk',
-          message: `${request.employeeName} · ${leaveTypeLabels[request.type]} · ${formatLeaveDate(request.startDate)}–${formatLeaveDate(request.endDate)} menunggu tinjauan HR.`,
-          tab: 'HR_LEAVE_APPROVAL',
-          kind: 'APPROVAL',
           requiresAction: true,
         });
       });
@@ -405,9 +346,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const visibleNotifications = notifications.filter(n => !readNotificationIds.includes(n.id));
   const unreadCount = visibleNotifications.length;
-  const companyName = currentRole === 'HR_ADMINISTRASI_LGF' || currentRole === 'PEKERJA_LGF'
-    ? 'LENTERA GLOBAL FORWARDING'
-    : 'LENTERA GLOBAL MARITIM';
+  const companyName = 'LENTERA GLOBAL MARITIM';
   const persistReads = (ids: string[]) => {
     const next = Array.from(new Set(ids));
     setReadNotificationIds(next);
@@ -423,7 +362,7 @@ export const Header: React.FC<HeaderProps> = ({
   const markAllRead = () => persistReads(Array.from(new Set([...readNotificationIds, ...notifications.map(n => n.id)])));
 
   return (
-    <header className={`maritim-header${currentRole === 'HR_ADMINISTRASI_LGF' || currentRole === 'PEKERJA_LGF' ? ' lgf-theme' : ''}`}>
+    <header className="maritim-header">
       <div className="maritim-header-inner">
         <button
           type="button"

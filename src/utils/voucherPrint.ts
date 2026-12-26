@@ -2,13 +2,13 @@ import { PaymentVoucher } from '../types';
 import { db } from '../db/storage';
 import { formatDateDisplay } from './date';
 import { getPublicLogoUrl } from './logo';
-import { getPaymentVoucherPphLabel, getPaymentVoucherVatLabel, getPaymentVoucherVatRate } from './paymentVoucherTax';
+import { getPaymentVoucherPphLabel, getPaymentVoucherPphRate, getPaymentVoucherVatLabel, getPaymentVoucherVatRate } from './paymentVoucherTax';
 import { isAndroidApp } from '../lib/androidNative';
 import { printHtmlDocument } from './printHtmlInFrame';
 
 const money = (value: number, currency: PaymentVoucher['currency'] = 'IDR') => currency === 'USD'
   ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value || 0)
-  : new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value || 0);
+  : new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(Math.ceil(value || 0));
 
 const escapeHtml = (value: unknown) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -31,7 +31,7 @@ export interface PrintableVoucher {
   paidTo: string;
   bankName: string;
   accountNumber: string;
-  items: Pick<PaymentVoucher['items'][number], 'jobNumber' | 'documentType' | 'documentNumber' | 'customerName' | 'itemService' | 'amount' | 'vatApplied' | 'vatRate' | 'vatAmount' | 'total' | 'pphRate' | 'pph23Applied' | 'pph23Amount' | 'paidAmount'>[];
+  items: Pick<PaymentVoucher['items'][number], 'jobNumber' | 'documentType' | 'documentNumber' | 'customerName' | 'itemService' | 'amount' | 'vatApplied' | 'vatRate' | 'vatAmount' | 'total' | 'pphRate' | 'pphManual' | 'pph23Applied' | 'pph23Amount' | 'paidAmount'>[];
 }
 
 // Returns an error message, or null when the print window opened.
@@ -53,19 +53,24 @@ export const printPaymentVoucher = (voucher: PrintableVoucher): string | null =>
   const includeCustomerColumn = !voucher.omitCustomerColumn;
   const includePortColumn = jobInfo === 'JOB_VESSEL' && includeCustomerColumn;
   const jobsById = new Map(db.getState().jobCalls.map((job) => [job.jobId, job]));
-  const sum = (pick: (item: PrintableVoucher['items'][number]) => number) => voucher.items.reduce((total, item) => total + (pick(item) || 0), 0);
+  const sum = (pick: (item: PrintableVoucher['items'][number]) => number) => voucher.items.reduce(
+    (total, item) => total + (currency === 'IDR' ? Math.ceil(pick(item) || 0) : (pick(item) || 0)),
+    0,
+  );
   const totalBeforePph = sum((item) => item.total);
   const totalPph = sum((item) => item.pph23Amount);
-  const pphRates = [...new Set(voucher.items.map((item) => item.pphRate ?? (item.pph23Applied ? 0.02 : 0)).filter((rate) => rate > 0))];
+  const pphRates = [...new Set(voucher.items.map((item) => getPaymentVoucherPphRate(item)).filter((rate) => rate > 0))];
+  const manualPphAmount = sum((item) => item.pphManual ? item.pph23Amount : 0);
   const totalPayment = totalBeforePph - totalPph;
+  const formattedExchangeRate = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }).format(voucher.exchangeRateUSDToIDR || 0);
   const financeUsers = db.getState().users.filter((user) => user.role === 'FINANCE' && user.status !== 'INACTIVE');
   const checker = voucher.paidBy || financeUsers.find((user) => user.name === voucher.checkerName)?.name || financeUsers[0]?.name || '';
   const logoUrl = getPublicLogoUrl();
   const bodyRows = voucher.items.map((row, index) => {
-    const pphRate = row.pphRate ?? (row.pph23Applied ? 0.02 : 0);
+    const pphRate = getPaymentVoucherPphRate(row);
     const job = jobsById.get(row.jobNumber);
     const vatRate = getPaymentVoucherVatRate(row);
-    return `<tr><td class="c">${index + 1}</td><td>${escapeHtml(row.jobNumber)}</td>${jobInfo === 'JOB_VESSEL' ? `<td>${escapeHtml(row.documentType && row.documentNumber ? `${row.documentType}: ${row.documentNumber}` : '-')}</td>` : ''}${includeCustomerColumn ? `<td>${escapeHtml(row.customerName)}</td>` : ''}${includePortColumn ? `<td>${escapeHtml(job?.portName || '-')}</td>` : ''}<td>${escapeHtml(row.itemService)}</td><td class="r">${money(row.amount, currency)}</td><td class="r">${escapeHtml(getPaymentVoucherVatLabel(vatRate))}<br />${money(row.vatAmount, currency)}</td><td class="r">${money(row.total, currency)}</td><td class="r">${pphRate ? `${escapeHtml(getPaymentVoucherPphLabel(pphRate))}<br />` : ''}${money(row.pph23Amount, currency)}</td><td class="r b">${money(row.paidAmount, currency)}</td></tr>`;
+    return `<tr><td class="c">${index + 1}</td><td>${escapeHtml(row.jobNumber)}</td>${jobInfo === 'JOB_VESSEL' ? `<td>${escapeHtml(row.documentType && row.documentNumber ? `${row.documentType}: ${row.documentNumber}` : '-')}</td>` : ''}${includeCustomerColumn ? `<td>${escapeHtml(row.customerName)}</td>` : ''}${includePortColumn ? `<td>${escapeHtml(job?.portName || '-')}</td>` : ''}<td>${escapeHtml(row.itemService)}</td><td class="r">${money(row.amount, currency)}</td><td class="r">${escapeHtml(getPaymentVoucherVatLabel(vatRate))}<br />${money(row.vatAmount, currency)}</td><td class="r">${money(row.total, currency)}</td><td class="r">${pphRate || row.pphManual ? `${escapeHtml(getPaymentVoucherPphLabel(pphRate, row.pphManual))}<br />` : ''}${money(row.pph23Amount, currency)}</td><td class="r b">${money(row.paidAmount, currency)}</td></tr>`;
   }).join('');
   const metaField = (label: string, value: string) => label
     ? `<td class="k">${label}</td><td class="separator">:</td><td>${value}</td>`
@@ -76,7 +81,7 @@ export const printPaymentVoucher = (voucher: PrintableVoucher): string | null =>
     ? [
       metaRow('Request No.', escapeHtml(requestNumber), 'Date Paid', escapeHtml(formattedPaidDate)),
       metaRow('Request Date', escapeHtml(formattedDate), 'Vendor Name', escapeHtml(voucher.vendorName)),
-      metaRow('Currency', currency, currency === 'USD' ? 'Kurs USD/IDR' : '', currency === 'USD' ? `1 USD = ${money(voucher.exchangeRateUSDToIDR || 0)} IDR · ${escapeHtml(voucher.exchangeRateDate || '-')}` : ''),
+      metaRow('Currency', currency, currency === 'USD' ? 'Kurs USD/IDR' : '', currency === 'USD' ? `1 USD = ${formattedExchangeRate} IDR · ${escapeHtml(voucher.exchangeRateDate || '-')}` : ''),
       metaRow('Info JOB / JOB Number', `${infoJob} / ${escapeHtml(jobNumbers || '-')}`, 'Paid To', escapeHtml(voucher.paidTo)),
       metaRow('Request By', escapeHtml(requestBy), 'Bank', escapeHtml(voucher.bankName)),
       metaRow('', '', 'A/c Number', escapeHtml(voucher.accountNumber)),
@@ -85,7 +90,7 @@ export const printPaymentVoucher = (voucher: PrintableVoucher): string | null =>
     : [
       metaRow('Request No.', escapeHtml(requestNumber), 'Vendor Name', escapeHtml(voucher.vendorName)),
       metaRow('Request Date', escapeHtml(formattedDate), 'Paid To', escapeHtml(voucher.paidTo)),
-      metaRow('Currency', currency, currency === 'USD' ? 'Kurs USD/IDR' : '', currency === 'USD' ? `1 USD = ${money(voucher.exchangeRateUSDToIDR || 0)} IDR · ${escapeHtml(voucher.exchangeRateDate || '-')}` : ''),
+      metaRow('Currency', currency, currency === 'USD' ? 'Kurs USD/IDR' : '', currency === 'USD' ? `1 USD = ${formattedExchangeRate} IDR · ${escapeHtml(voucher.exchangeRateDate || '-')}` : ''),
       metaRow('Info JOB / JOB Number', `${infoJob} / ${escapeHtml(jobNumbers || '-')}`, 'Bank', escapeHtml(voucher.bankName)),
       metaRow('Request By', escapeHtml(requestBy), 'A/c Number', escapeHtml(voucher.accountNumber)),
       metaRow('', '', 'Requested Payment Date', escapeHtml(formattedRequestedPaymentDate)),
@@ -129,9 +134,10 @@ export const printPaymentVoucher = (voucher: PrintableVoucher): string | null =>
     <table class="summary">
       <tr><td class="k">Total (${currency})</td><td class="r">${money(totalBeforePph, currency)}</td></tr>
       ${pphRates.map((rate) => {
-        const amount = sum((item) => (item.pphRate ?? (item.pph23Applied ? 0.02 : 0)) === rate ? item.pph23Amount : 0);
+        const amount = sum((item) => !item.pphManual && getPaymentVoucherPphRate(item) === rate ? item.pph23Amount : 0);
         return `<tr class="pph"><td class="k">${escapeHtml(getPaymentVoucherPphLabel(rate))} (${currency})</td><td class="r">-${money(amount, currency)}</td></tr>`;
       }).join('')}
+      ${manualPphAmount > 0 ? `<tr class="pph"><td class="k">${escapeHtml(getPaymentVoucherPphLabel(0, true))} (${currency})</td><td class="r">-${money(manualPphAmount, currency)}</td></tr>` : ''}
       <tr class="grand"><td>Total Payment (${currency})</td><td class="r">${money(totalPayment, currency)}</td></tr>
     </table>
     ${voucher.includeFinancePrintDetails ? `<div class="footer">Cetakan ini asli dikeluarkan PT. Lentera Global Maritim | ${printedDate} | ${printedTime}</div>` : ''}

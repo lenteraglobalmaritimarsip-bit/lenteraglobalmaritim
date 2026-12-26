@@ -1,5 +1,5 @@
 -- MaritimPort / Lentera Global Maritim
--- MariaDB 10.4+ / MySQL 8.0.16+ schema for operational, Finance, Accounting, Director, and HR workflows.
+-- MariaDB 10.4+ / MySQL 8.0.16+ schema for operational, Finance, Accounting, and Director workflows.
 -- Runtime: PHP API (api/*.php) + MariaDB. Application data is NOT stored in browser storage.
 -- IDs are supplied by the application (for example USR-001 and EXP-001).
 -- Fresh install: import this file once. Existing databases must be upgraded separately.
@@ -29,7 +29,7 @@ CREATE TABLE users (
   email VARCHAR(255) NOT NULL,
   username VARCHAR(100) UNIQUE,
   password_hash TEXT,
-  role ENUM('ADMIN', 'SALES', 'MANAGER_OPS', 'FDA', 'FINANCE', 'ACCOUNTING', 'DIRECTOR', 'HR_ADMINISTRASI', 'PEKERJA', 'HR_ADMINISTRASI_LGF', 'PEKERJA_LGF') NOT NULL,
+  role ENUM('ADMIN', 'SALES', 'MANAGER_OPS', 'FDA', 'FINANCE', 'ACCOUNTING', 'DIRECTOR') NOT NULL,
   department VARCHAR(120) NOT NULL,
   branch_name VARCHAR(150),
   branch_id SMALLINT UNSIGNED,
@@ -75,6 +75,13 @@ CREATE TABLE user_app_data (
   PRIMARY KEY (user_id, data_key),
   CONSTRAINT fk_user_app_data_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE app_state_meta (
+  id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+  revision BIGINT UNSIGNED NOT NULL DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO app_state_meta (id, revision) VALUES (1, 1);
 
 CREATE TABLE pda_number_sequences (
   year SMALLINT UNSIGNED NOT NULL,
@@ -299,6 +306,7 @@ CREATE TABLE payment_vouchers (
   payment_proof_data_url LONGTEXT,
   request_attachment_name VARCHAR(255) NOT NULL DEFAULT '',
   request_attachment_data_url LONGTEXT,
+  submission_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
   payment_history JSON NULL,
   payment_journal_lines JSON NULL,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -339,6 +347,7 @@ CREATE TABLE payment_voucher_items (
   total DECIMAL(30,2) NOT NULL DEFAULT 0,
   pph23_applied TINYINT(1) NOT NULL DEFAULT 0,
   pph_rate DECIMAL(5,4) NOT NULL DEFAULT 0,
+  pph_manual TINYINT(1) NOT NULL DEFAULT 0,
   pph23_amount DECIMAL(30,2) NOT NULL DEFAULT 0,
   paid_amount DECIMAL(30,2) NOT NULL DEFAULT 0,
   INDEX idx_payment_voucher_items_voucher (voucher_id, line_no),
@@ -368,6 +377,7 @@ CREATE TABLE payment_batches (
   paid_at DATETIME(3) NOT NULL,
   paid_by VARCHAR(200) NOT NULL,
   accounting_signer_name VARCHAR(200) NOT NULL,
+  accounting_signer_user_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin,
   bank_transfer_reference VARCHAR(150) NOT NULL DEFAULT '',
   payment_proof_name VARCHAR(255) NOT NULL DEFAULT '',
   payment_proof_data_url LONGTEXT,
@@ -863,209 +873,11 @@ CREATE TABLE audit_logs (
   logged_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   actor_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin,
   actor_name VARCHAR(150) NOT NULL,
-  actor_role ENUM('ADMIN', 'SALES', 'MANAGER_OPS', 'FDA', 'FINANCE', 'ACCOUNTING', 'DIRECTOR', 'HR_ADMINISTRASI', 'PEKERJA', 'HR_ADMINISTRASI_LGF', 'PEKERJA_LGF'),
+  actor_role ENUM('ADMIN', 'SALES', 'MANAGER_OPS', 'FDA', 'FINANCE', 'ACCOUNTING', 'DIRECTOR'),
   action VARCHAR(100) NOT NULL,
   entity VARCHAR(100) NOT NULL,
   entity_id VARCHAR(100),
   description TEXT NOT NULL,
   INDEX idx_audit_logs_entity (entity, entity_id),
   CONSTRAINT fk_audit_logs_actor FOREIGN KEY (actor_id) REFERENCES users(id) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE hr_employee_records (
-  user_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
-  employee_number VARCHAR(50) UNIQUE,
-  date_of_birth DATE,
-  birth_city VARCHAR(120),
-  gender ENUM('MALE', 'FEMALE', 'OTHER'),
-  address TEXT,
-  emergency_contact_name VARCHAR(150),
-  emergency_contact_phone VARCHAR(50),
-  employment_status ENUM('ACTIVE', 'ON_LEAVE', 'RESIGNED') NOT NULL DEFAULT 'ACTIVE',
-  religion ENUM('Islam', 'Kristen Protestan', 'Katolik', 'Hindu', 'Buddha', 'Konghucu') NULL,
-  contract_type ENUM('PERMANENT', 'CONTRACT', 'PROBATION', 'INTERNSHIP', 'OTHER'),
-  contract_start DATE,
-  contract_end DATE,
-  contract_duration_years DECIMAL(4,1),
-  nik VARCHAR(20),
-  npwp VARCHAR(30),
-  bpjs_ketenagakerjaan VARCHAR(30),
-  bpjs_kesehatan VARCHAR(30),
-  payroll_account_number VARCHAR(50),
-  payroll_bank_name VARCHAR(100),
-  position VARCHAR(120),
-  department VARCHAR(120),
-  branch_id SMALLINT UNSIGNED NOT NULL,
-  photo_content LONGBLOB,
-  photo_mime_type VARCHAR(100),
-  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-  INDEX idx_hr_employee_branch (branch_id),
-  INDEX idx_hr_employee_status (employment_status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE payroll_batches (
-  id VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
-  period VARCHAR(7) NOT NULL,
-  company_code VARCHAR(10) NOT NULL DEFAULT 'LGM',
-  file_name VARCHAR(255) NOT NULL,
-  status ENUM('DRAFT', 'FINAL') NOT NULL DEFAULT 'DRAFT',
-  created_by VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-  UNIQUE KEY uq_payroll_company_period (company_code, period),
-  CONSTRAINT fk_payroll_batch_user FOREIGN KEY (created_by) REFERENCES users(id) ON UPDATE CASCADE ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE payroll_slips (
-  id VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
-  batch_id VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  `NO` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
-  `NOMOR PEKERJA` VARCHAR(50) NOT NULL,
-  `NAMA` VARCHAR(150) NOT NULL,
-  `CABANG` VARCHAR(150) NOT NULL DEFAULT '',
-  `JABATAN` VARCHAR(120) DEFAULT NULL,
-  `TGL MASUK` DATE NULL,
-  `TGL LAHIR` DATE NULL,
-  `BANK` VARCHAR(80) NOT NULL DEFAULT '',
-  `NO REKENING` VARCHAR(80) NOT NULL DEFAULT '',
-  `STATUS PTKP` VARCHAR(20) NOT NULL DEFAULT '',
-  `ISTRI/SUAMI` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
-  `ANAK` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
-  `GAJI POKOK` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `TUNJ MAKAN` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `TUNJ TRANSPORT` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `TUNJ JABATAN` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `LEMBUR` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `THR` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `TUNJ PPh 21` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `TOTAL PENDAPATAN DITERIMA` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `UPAH BPJS (PREMI DIDAFTARKAN)` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `PREMI JHT` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `PREMI JKM` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `PREMI JKK` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `PREMI JP` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `TOTAL BPJS TK PERUSAHAAN` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `BPJS KESEHATAN PERUSAHAAN` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `TOTAL PENDAPATAN TIDAK DITERIMA` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `GAJI BRUTO` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `POT. BPJS TK PERUSAHAAN` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `POT. BPJS KES PERUSAHAAN` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `POT. BPJS TK KARYAWAN` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `POT. BPJS KES KARYAWAN` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `POT. PPh 21 DITANGGUNG` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `POT. KARYAWAN / LOAN` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `POT. TIDAK HADIR / TELAT` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `POT. THR` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `TOTAL POTONGAN` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `TAKE HOME PAY` DECIMAL(18,2) NOT NULL DEFAULT 0,
-  `TERBILANG` VARCHAR(255) NOT NULL DEFAULT '',
-  `MASUK` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
-  `SAKIT` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
-  `IZIN` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
-  `CUTI` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
-  `ALFA` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
-  `OFF` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
-  `SLIP NO` VARCHAR(50) NOT NULL,
-  `PERIODE` VARCHAR(50) NOT NULL DEFAULT '',
-  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  UNIQUE KEY uq_payroll_batch_employee (batch_id, `NOMOR PEKERJA`),
-  INDEX idx_payroll_slip_number (`NOMOR PEKERJA`),
-  CONSTRAINT fk_payroll_slip_batch FOREIGN KEY (batch_id) REFERENCES payroll_batches(id) ON UPDATE CASCADE ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE hr_employee_history (
-  id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
-  user_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  event_type VARCHAR(50) NOT NULL,
-  summary VARCHAR(500) NOT NULL,
-  before_data JSON,
-  after_data JSON,
-  actor_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin,
-  actor_name VARCHAR(150) NOT NULL,
-  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  INDEX idx_hr_history_employee (user_id, created_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE hr_employee_documents (
-  id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
-  user_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  title VARCHAR(180) NOT NULL,
-  category VARCHAR(60) NOT NULL,
-  file_name VARCHAR(180) NOT NULL,
-  mime_type VARCHAR(100) NOT NULL,
-  file_size INT UNSIGNED NOT NULL,
-  content LONGBLOB NOT NULL,
-  uploaded_by_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin,
-  uploaded_by_name VARCHAR(150) NOT NULL,
-  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  INDEX idx_hr_documents_employee (user_id, created_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE hr_attendance (
-  id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
-  user_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  attendance_date DATE NOT NULL,
-  status ENUM('PRESENT', 'ABSENT', 'REMOTE', 'LEAVE') NOT NULL,
-  check_in TIME,
-  check_in_at DATETIME(3),
-  check_in_latitude DECIMAL(10,7),
-  check_in_longitude DECIMAL(10,7),
-  check_in_accuracy_meters DECIMAL(8,2),
-  check_out TIME,
-  check_out_at DATETIME(3),
-  check_out_latitude DECIMAL(10,7),
-  check_out_longitude DECIMAL(10,7),
-  check_out_accuracy_meters DECIMAL(8,2),
-  overtime_check_in_at DATETIME(3),
-  overtime_check_in_latitude DECIMAL(10,7),
-  overtime_check_in_longitude DECIMAL(10,7),
-  overtime_check_in_accuracy_meters DECIMAL(8,2),
-  overtime_check_out_at DATETIME(3),
-  overtime_check_out_latitude DECIMAL(10,7),
-  overtime_check_out_longitude DECIMAL(10,7),
-  overtime_check_out_accuracy_meters DECIMAL(8,2),
-  note VARCHAR(1000),
-  updated_by_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin,
-  updated_by_name VARCHAR(150) NOT NULL,
-  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-  UNIQUE KEY uq_hr_attendance_employee_date (user_id, attendance_date),
-  INDEX idx_hr_attendance_date (attendance_date)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE hr_leave_requests (
-  id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
-  user_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  leave_type ENUM('ANNUAL', 'BUSINESS_TRAVEL', 'SICK', 'PERSONAL', 'OTHER') NOT NULL,
-  starts_on DATE NOT NULL,
-  ends_on DATE NOT NULL,
-  duration_days SMALLINT UNSIGNED,
-  destination_city VARCHAR(120),
-  transport_mode ENUM('CAR', 'PLANE', 'TRAIN', 'PUBLIC_BUS'),
-  reason VARCHAR(2000) NOT NULL,
-  status ENUM('PENDING', 'APPROVED', 'REJECTED') NOT NULL DEFAULT 'PENDING',
-  review_note VARCHAR(1000),
-  created_by_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  created_by_name VARCHAR(150) NOT NULL,
-  reviewed_by_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin,
-  reviewed_by_name VARCHAR(150),
-  reviewed_at DATETIME(3),
-  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  INDEX idx_hr_leave_employee (user_id, starts_on),
-  INDEX idx_hr_leave_status (status, created_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE hr_profile_change_requests (
-  id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
-  user_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  proposed_data JSON NOT NULL,
-  status ENUM('PENDING', 'APPROVED', 'REJECTED') NOT NULL DEFAULT 'PENDING',
-  review_note VARCHAR(1000),
-  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  reviewed_by_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin,
-  reviewed_by_name VARCHAR(150),
-  reviewed_at DATETIME(3),
-  INDEX idx_hr_profile_request_employee (user_id, created_at),
-  INDEX idx_hr_profile_request_status (status, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

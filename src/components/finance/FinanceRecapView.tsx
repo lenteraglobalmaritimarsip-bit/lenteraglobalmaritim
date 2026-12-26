@@ -603,7 +603,7 @@ export const FinanceRecapView: React.FC<FinanceRecapViewProps> = ({ paymentVouch
             amount: item ? amount : '',
             vat: item ? Number(item.vatAmount) || 0 : row.vat,
             pph23: item ? Number(item.pph23Amount) || 0 : row.pph23,
-            pph23Rate: item ? getPaymentVoucherPphRate(item) : '',
+            pph23Rate: item ? item.pphManual ? 'Manual' : getPaymentVoucherPphRate(item) : '',
             inIDR: row.kind === 'IN' ? row.inIDR : 0,
             inUSD: row.kind === 'IN' ? row.inUSD : 0,
             inRate: row.kind === 'IN' ? row.inRate : 0,

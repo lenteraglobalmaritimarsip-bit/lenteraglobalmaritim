@@ -76,6 +76,8 @@ export const ManagerOpsView: React.FC<ManagerOpsViewProps> = ({
   const [dashboardPage, setDashboardPage] = useState(1);
   const [approvalNotes, setApprovalNotes] = useState<{ [key: string]: string }>({});
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [processingApprovalJobId, setProcessingApprovalJobId] = useState<string | null>(null);
   const [pendingPdaDrafts, setPendingPdaDrafts] = useState<PdaDraft[]>([]);
   const [approvedSalesPdaTotals, setApprovedSalesPdaTotals] = useState<{ jobId: string; currency: 'IDR' | 'USD'; exchangeRate: number; total: number }[]>([]);
   const [approvedFpdaTotals, setApprovedFpdaTotals] = useState<ApprovedSalesPdaTotal[]>([]);
@@ -291,36 +293,68 @@ export const ManagerOpsView: React.FC<ManagerOpsViewProps> = ({
     };
   };
 
-  const handleApprove = (jobId: string) => {
+  const handleApprove = async (jobId: string) => {
+    setProcessingApprovalJobId(jobId);
+    setActionError(null);
     const notes = approvalNotes[jobId] || 'Disetujui untuk pelaksanaan operasional kapal.';
     const crewOnly = db.isCrewOnlyJob(jobId);
-    const result = db.approveJobQuote(jobId, managerActorName, notes);
-    setActionSuccess(result
+    const result = await db.approveJobQuoteAndPersist(jobId, managerActorName, notes);
+    setProcessingApprovalJobId(null);
+    if (!result.saved) {
+      setActionError(result.error || 'Approval EPDA gagal disimpan.');
+      setTimeout(() => setActionError(null), 8000);
+      return;
+    }
+    setActionSuccess(result.saved
       ? crewOnly
         ? `Job crew-only ${jobId} berhasil disetujui. FPDA tetap melalui antrean approval PDA.`
         : `Job ${jobId} berhasil disetujui! Status beralih ke FDA.`
-      : db.canApproveJob(jobId).message || 'Approval Job gagal.');
+      : 'Approval EPDA gagal disimpan.');
     setTimeout(() => setActionSuccess(null), 4000);
   };
 
-  const handleReject = (jobId: string) => {
+  const handleReject = async (jobId: string) => {
+    setProcessingApprovalJobId(jobId);
+    setActionError(null);
     const notes = approvalNotes[jobId] || 'Margin komersial tidak mencukupi / revisi buy rate vendor.';
-    db.rejectJobQuote(jobId, managerActorName, notes);
+    const result = await db.rejectJobQuoteAndPersist(jobId, managerActorName, notes);
+    setProcessingApprovalJobId(null);
+    if (!result.saved) {
+      setActionError(result.error || 'Penolakan EPDA gagal disimpan.');
+      setTimeout(() => setActionError(null), 8000);
+      return;
+    }
     setActionSuccess(`Job ${jobId} dikembalikan ke Sales untuk revisi penawaran.`);
     setTimeout(() => setActionSuccess(null), 4000);
   };
 
-  const handleApproveFDA = (jobId: string) => {
+  const handleApproveFDA = async (jobId: string) => {
+    setProcessingApprovalJobId(`${jobId}:FDA`);
+    setActionError(null);
     const notes = approvalNotes[`${jobId}:FDA`] || 'FDA disetujui untuk diteruskan ke Finance.';
-    const result = db.approveFDA(jobId, managerActorName, notes);
-    setActionSuccess(result ? `FDA ${jobId} disetujui dan diteruskan ke Finance.` : 'Approval FDA gagal. Pastikan FDA sudah dikirim oleh tim FDA.');
+    const result = await db.approveFDAAndPersist(jobId, managerActorName, notes);
+    setProcessingApprovalJobId(null);
+    if (!result.saved) {
+      setActionError(result.error || 'Approval FDA gagal. Pastikan FDA sudah dikirim oleh tim FDA.');
+      setTimeout(() => setActionError(null), 8000);
+      return;
+    }
+    setActionSuccess(`FDA ${jobId} disetujui dan diteruskan ke Finance.`);
     setTimeout(() => setActionSuccess(null), 4000);
   };
 
-  const handleRejectFDA = (jobId: string) => {
+  const handleRejectFDA = async (jobId: string) => {
+    setProcessingApprovalJobId(`${jobId}:FDA`);
+    setActionError(null);
     const notes = approvalNotes[`${jobId}:FDA`] || 'FDA dikembalikan ke FDA untuk revisi.';
-    const result = db.rejectFDA(jobId, managerActorName, notes);
-    setActionSuccess(result ? `FDA ${jobId} dikembalikan ke tim FDA untuk revisi.` : 'FDA tidak dapat dikembalikan karena statusnya bukan SUBMITTED.');
+    const result = await db.rejectFDAAndPersist(jobId, managerActorName, notes);
+    setProcessingApprovalJobId(null);
+    if (!result.saved) {
+      setActionError(result.error || 'FDA tidak dapat dikembalikan karena statusnya bukan SUBMITTED.');
+      setTimeout(() => setActionError(null), 8000);
+      return;
+    }
+    setActionSuccess(`FDA ${jobId} dikembalikan ke tim FDA untuk revisi.`);
     setTimeout(() => setActionSuccess(null), 4000);
   };
 
@@ -472,6 +506,12 @@ export const ManagerOpsView: React.FC<ManagerOpsViewProps> = ({
         <div role="status" className="p-3.5 bg-emerald-500/20 border border-emerald-500/40 rounded-xl text-emerald-300 text-xs flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4" />
           <span>{actionSuccess}</span>
+        </div>
+      )}
+      {actionError && (
+        <div role="alert" className="p-3.5 bg-rose-500/20 border border-rose-500/40 rounded-xl text-rose-300 text-xs flex items-center gap-2">
+          <XCircle className="w-4 h-4" />
+          <span>{actionError}</span>
         </div>
       )}
 
@@ -1030,16 +1070,21 @@ export const ManagerOpsView: React.FC<ManagerOpsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleReject(job.jobId)}
-                          className="flex-1 rounded-lg border border-rose-300 bg-rose-500/50 px-3.5 py-3 text-sm font-bold text-white transition hover:bg-rose-600 sm:flex-initial"
+                          disabled={processingApprovalJobId === job.jobId}
+                          className="flex-1 rounded-lg border border-rose-300 bg-rose-500/50 px-3.5 py-3 text-sm font-bold text-white transition hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial"
                         >
                           <XCircle className="mr-1 inline h-4 w-4" />Kembalikan untuk Revisi
                         </button>
                         <button
                           type="button"
                           onClick={() => handleApprove(job.jobId)}
-                          className="flex-1 rounded-lg bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-lg transition hover:bg-blue-500 sm:flex-initial"
+                          disabled={processingApprovalJobId === job.jobId}
+                          className="flex-1 rounded-lg bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-lg transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial"
                         >
-                          <CheckCircle2 className="mr-1 inline h-4 w-4" />{crewOnly ? 'Approve Job Crew-only' : 'Approve EPDA'}
+                          <CheckCircle2 className="mr-1 inline h-4 w-4" />
+                          {processingApprovalJobId === job.jobId
+                            ? 'Memproses...'
+                            : crewOnly ? 'Approve Job Crew-only' : 'Approve EPDA'}
                         </button>
                       </div>
                     </div>
@@ -1107,8 +1152,8 @@ export const ManagerOpsView: React.FC<ManagerOpsViewProps> = ({
                   <div className="flex flex-col items-center gap-3 pt-1 sm:flex-row">
                     <input type="text" placeholder="Catatan approval / revisi FDA..." value={approvalNotes[`${job.jobId}:FDA`] || ''} onChange={(event) => setApprovalNotes({ ...approvalNotes, [`${job.jobId}:FDA`]: event.target.value })} className="w-full flex-1 rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-none" />
                     <div className="flex w-full items-center gap-2 sm:w-auto">
-                      <button type="button" onClick={() => handleRejectFDA(job.jobId)} className="flex-1 rounded-lg border border-rose-300 bg-rose-500/50 px-3.5 py-3 text-sm font-bold text-white transition hover:bg-rose-600 sm:flex-initial"><XCircle className="mr-1 inline h-4 w-4"/>Kembalikan untuk Revisi</button>
-                      <button type="button" onClick={() => handleApproveFDA(job.jobId)} className="flex-1 rounded-lg bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-lg transition hover:bg-blue-500 sm:flex-initial"><CheckCircle2 className="mr-1 inline h-4 w-4"/>Approve FDA</button>
+                      <button type="button" disabled={processingApprovalJobId === `${job.jobId}:FDA`} onClick={() => handleRejectFDA(job.jobId)} className="flex-1 rounded-lg border border-rose-300 bg-rose-500/50 px-3.5 py-3 text-sm font-bold text-white transition hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial"><XCircle className="mr-1 inline h-4 w-4"/>Kembalikan untuk Revisi</button>
+                      <button type="button" disabled={processingApprovalJobId === `${job.jobId}:FDA`} onClick={() => handleApproveFDA(job.jobId)} className="flex-1 rounded-lg bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-lg transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial"><CheckCircle2 className="mr-1 inline h-4 w-4"/>{processingApprovalJobId === `${job.jobId}:FDA` ? 'Memproses...' : 'Approve FDA'}</button>
                     </div>
                   </div>
                 </div>

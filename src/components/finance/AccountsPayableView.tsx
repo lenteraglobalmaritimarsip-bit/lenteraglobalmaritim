@@ -36,8 +36,11 @@ interface PaymentFormDraft {
 interface AccountsPayableRow extends PaymentVoucher {
 }
 
-const money = (value: number) =>
-  new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value || 0);
+const money = (value: number, currency: PaymentVoucher['currency'] = 'IDR') =>
+  new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: currency === 'IDR' ? 0 : 2,
+    maximumFractionDigits: currency === 'IDR' ? 0 : 2,
+  }).format(currency === 'IDR' ? Math.ceil(value || 0) : (value || 0));
 
 const formatDate = (value: string) => formatDateDisplay(value);
 
@@ -208,7 +211,7 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
     if (selectedBank) return;
     setSelectedBankId(compatibleBankAccounts[0]?.id || '');
   }, [paymentFormVoucherId, paymentFormVoucher, selectedBank, compatibleBankAccounts]);
-  const formatPaymentAmount = (amount: number) => `${money(amount)} ${paymentCurrency}`;
+  const formatPaymentAmount = (amount: number) => `${money(amount, paymentCurrency)} ${paymentCurrency}`;
   const paymentRate = Number(paymentFormVoucher?.exchangeRateUSDToIDR);
   const formattedPaymentRate = paymentRate > 0
     ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }).format(paymentRate)
@@ -545,7 +548,7 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
     const printExchangeRateNote = printCurrency === 'USD'
       ? `Menggunakan kurs yang berlaku saat pengajuan: 1 USD = IDR ${formattedPrintRate}${printVoucher.exchangeRateDate ? ` (tanggal kurs: ${printVoucher.exchangeRateDate})` : ''}.`
       : '';
-    const formatPrintAmount = (amount: number) => `${money(amount)} ${printCurrency}`;
+    const formatPrintAmount = (amount: number) => `${money(amount, printCurrency)} ${printCurrency}`;
     const totals = {
       total: printVoucher.items.reduce((sum, item) => sum + Number(item.total || 0), 0),
       pph23: -printVoucher.items.reduce((sum, item) => sum + Number(item.pph23Amount || 0), 0),
@@ -564,6 +567,10 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
         0,
       ),
     })).filter((entry) => entry.amount > 0);
+    const manualPphTotal = printVoucher.items.reduce(
+      (sum, item) => sum + (item.pphManual ? Number(item.pph23Amount || 0) : 0),
+      0,
+    );
     const printVoucherNumber = printVoucher.voucherNumber || printVoucher.paymentBatchNumber || db.getNextFinanceVoucherNumber(printDate, printVoucher.branchName || db.getActorBranch());
     const printWindow = isAndroidApp() ? null : window.open('', '_blank', 'width=1100,height=800');
     if (!isAndroidApp() && !printWindow) {
@@ -581,7 +588,7 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
         <td class="amount">${formatPrintAmount(item.amount)}</td>
         <td class="amount">${escapeHtml(getPaymentVoucherVatLabel(getPaymentVoucherVatRate(item)))}<br />${formatPrintAmount(item.vatAmount)}</td>
         <td class="amount">${formatPrintAmount(item.total)}</td>
-        <td class="amount">${getPaymentVoucherPphRate(item) ? `${escapeHtml(getPaymentVoucherPphLabel(getPaymentVoucherPphRate(item)))}<br />` : ''}${formatPrintAmount(item.pph23Amount)}</td>
+        <td class="amount">${getPaymentVoucherPphRate(item) || item.pphManual ? `${escapeHtml(getPaymentVoucherPphLabel(getPaymentVoucherPphRate(item), item.pphManual))}<br />` : ''}${formatPrintAmount(item.pph23Amount)}</td>
         <td class="amount">${formatPrintAmount(item.paidAmount)}</td>
       </tr>
     `).join('');
@@ -677,6 +684,7 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
               <tr><td>Surcharge (${escapeHtml(printCurrency)})</td><td>${formatPrintAmount(totals.surcharge)}</td></tr>
               <tr><td>Other Expenses (${escapeHtml(printCurrency)})</td><td>${formatPrintAmount(totals.otherExpenses)}</td></tr>
               ${pphRateTotals.map(({ rate, amount }) => `<tr class="pph"><td>${escapeHtml(getPaymentVoucherPphLabel(rate))} (${escapeHtml(printCurrency)})</td><td>-${formatPrintAmount(amount)}</td></tr>`).join('')}
+              ${manualPphTotal > 0 ? `<tr class="pph"><td>${escapeHtml(getPaymentVoucherPphLabel(0, true))} (${escapeHtml(printCurrency)})</td><td>-${formatPrintAmount(manualPphTotal)}</td></tr>` : ''}
               <tr class="grand"><td>Total Payment (${escapeHtml(printCurrency)})</td><td>${formatPrintAmount(totals.totalPayment)}</td></tr>
             </tbody></table>
           </div>
@@ -873,7 +881,7 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
                         <td className="p-3 text-right font-mono text-slate-700">{formatPaymentAmount(item.vatAmount)}</td>
                         <td className="p-3 text-right font-mono text-slate-700">{formatPaymentAmount(item.total)}</td>
                         <td className="p-3 text-right font-mono text-slate-700">
-                          {getPaymentVoucherPphRate(item) > 0 && <span className="block text-[10px] text-rose-600">{getPaymentVoucherPphLabel(getPaymentVoucherPphRate(item))}</span>}
+                          {(getPaymentVoucherPphRate(item) > 0 || item.pphManual) && <span className="block text-[10px] text-rose-600">{getPaymentVoucherPphLabel(getPaymentVoucherPphRate(item), item.pphManual)}</span>}
                           {formatPaymentAmount(item.pph23Amount)}
                         </td>
                         <td className="p-3 text-right font-mono font-bold text-slate-900">{formatPaymentAmount(item.paidAmount)}</td>
@@ -958,6 +966,18 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
                       </div>
                     ) : null;
                   })}
+                  {(() => {
+                    const amount = paymentFormVoucher.items.reduce(
+                      (sum, item) => sum + (item.pphManual ? Number(item.pph23Amount || 0) : 0),
+                      0,
+                    );
+                    return amount > 0 ? (
+                      <div className="flex items-center justify-between text-rose-600">
+                        <span>{getPaymentVoucherPphLabel(0, true)} ({paymentCurrency})</span>
+                        <span className="font-mono font-semibold">{formatPaymentAmount(-amount)}</span>
+                      </div>
+                    ) : null;
+                  })()}
                   <div className="flex items-center justify-between border-t border-slate-200 pt-2 text-base font-black text-slate-900"><span>Total Payment ({paymentCurrency})</span><span className="font-mono">{formatPaymentAmount(itemTotals.totalPayment)}</span></div>
                 </div>
               </div>
@@ -1341,11 +1361,11 @@ export const AccountsPayableView: React.FC<AccountsPayableViewProps> = ({ mode =
                                   )}
                                   <td className="p-2">{item.customerName}</td>
                                   <td className="p-2">{item.itemService}</td>
-                                  <td className="p-2 text-right font-mono">{money(item.amount)}</td>
-                                  <td className="p-2 text-right font-mono">{money(item.vatAmount)}</td>
-                                  <td className="p-2 text-right font-mono">{money(item.total)}</td>
-                                  <td className="p-2 text-right font-mono">{getPaymentVoucherPphRate(item) > 0 && <span className="block text-[9px] text-rose-600">{getPaymentVoucherPphLabel(getPaymentVoucherPphRate(item))}</span>}{money(item.pph23Amount)}</td>
-                                  <td className="p-2 text-right font-mono font-bold">{money(item.paidAmount)}</td>
+                                  <td className="p-2 text-right font-mono">{money(item.amount, voucher.currency)}</td>
+                                  <td className="p-2 text-right font-mono">{money(item.vatAmount, voucher.currency)}</td>
+                                  <td className="p-2 text-right font-mono">{money(item.total, voucher.currency)}</td>
+                                  <td className="p-2 text-right font-mono">{(getPaymentVoucherPphRate(item) > 0 || item.pphManual) && <span className="block text-[9px] text-rose-600">{getPaymentVoucherPphLabel(getPaymentVoucherPphRate(item), item.pphManual)}</span>}{money(item.pph23Amount, voucher.currency)}</td>
+                                  <td className="p-2 text-right font-mono font-bold">{money(item.paidAmount, voucher.currency)}</td>
                                 </tr>
                               ))}
                             </tbody>

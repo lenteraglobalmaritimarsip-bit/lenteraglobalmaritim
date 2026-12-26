@@ -1,0 +1,846 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<<
+/Producer (pypdf)
+>>
+endobj
+2 0 obj
+<<
+/Type /Pages
+/Count 4
+/Kids [ 4 0 R 10 0 R 13 0 R 15 0 R ]
+>>
+endobj
+3 0 obj
+<<
+/Type /Catalog
+/Pages 2 0 R
+>>
+endobj
+4 0 obj
+<<
+/Contents 5 0 R
+/MediaBox [ 0 0 841.8898 595.2756 ]
+/Resources <<
+/Font <<
+/F1 6 0 R
+/F1-0 7 0 R
+/F2 8 0 R
+/F2-0 9 0 R
+>>
+/ProcSet [ /ImageB /ImageC /ImageI /PDF /Text ]
+>>
+/Rotate 0
+/Trans <<
+>>
+/Type /Page
+/Annots [ ]
+/Parent 2 0 R
+>>
+endobj
+5 0 obj
+<<
+/Length 13880
+>>
+stream
+q
+1 0 0 1 0 0 cm  BT /F1 12 Tf 14.4 TL ET
+.082353 .203922 .321569 rg
+n 0 527.2756 841.8898 68 re f*
+1 1 1 rg
+BT /F2 17 Tf 20.4 TL ET
+BT 1 0 0 1 34 561.2756 Tm (FLOWCHART APLIKASI MARITIMPORT) Tj T* ET
+BT /F1 9 Tf 10.8 TL ET
+.839216 .894118 .937255 rg
+BT 1 0 0 1 35 544.2756 Tm (Peta ringkas akses, peran pengguna, dan penyimpanan data) Tj T* ET
+.843137 .882353 .913725 RG
+n 34 30 m 807.8898 30 l S
+.372549 .443137 .501961 rg
+BT /F1 7.5 Tf 9 TL ET
+BT 1 0 0 1 35 18 Tm (MaritimPort | Ringkasan alur berdasarkan dokumentasi dan routing aplikasi) Tj T* ET
+BT 1 0 0 1 792.2948 18 Tm (1 / 4) Tj T* ET
+.913725 .964706 .956863 rg
+.086275 .541176 .541176 RG
+1 w
+n
+353 479.2756 m
+489 479.2756 l
+493.4224 479.2756 497 482.8532 497 487.2756 c
+497 505.2756 l
+497 509.698 493.4224 513.2756 489 513.2756 c
+353 513.2756 l
+348.5776 513.2756 345 509.698 345 505.2756 c
+345 487.2756 l
+345 482.8532 348.5776 479.2756 353 479.2756 c
+h
+B*
+.082353 .203922 .321569 rg
+BT /F2 9 Tf 10.8 TL ET
+BT 1 0 0 1 406.753 500.2756 Tm (MULAI) Tj T* ET
+.141176 .215686 .27451 rg
+BT /F1 7 Tf 8.4 TL ET
+BT 1 0 0 1 380.925 487.2756 Tm (Buka portal web / Android) Tj T* ET
+.917647 .952941 .980392 rg
+.156863 .470588 .658824 RG
+1 w
+n
+338 417.2756 m
+504 417.2756 l
+508.4224 417.2756 512 420.8532 512 425.2756 c
+512 451.2756 l
+512 455.698 508.4224 459.2756 504 459.2756 c
+338 459.2756 l
+333.5776 459.2756 330 455.698 330 451.2756 c
+330 425.2756 l
+330 420.8532 333.5776 417.2756 338 417.2756 c
+h
+B*
+.082353 .203922 .321569 rg
+BT /F2 9 Tf 10.8 TL ET
+BT 1 0 0 1 368.242 446.2756 Tm (LOGIN / PULIHKAN SESI) Tj T* ET
+.141176 .215686 .27451 rg
+BT /F1 7.5 Tf 9 TL ET
+BT 1 0 0 1 369.94 433.2756 Tm (Akun diverifikasi oleh PHP API) Tj T* ET
+.156863 .470588 .658824 RG
+1.3 w
+n 421 479.2756 m 421 459.2756 l S
+.156863 .470588 .658824 rg
+n 421 459.2756 m 423.7707 464.5976 l 418.2293 464.5976 l h
+f*
+1 .960784 .87451 rg
+.772549 .545098 .141176 RG
+n 421 403.2756 m 475 377.2756 l 421 351.2756 l 367 377.2756 l h
+B*
+.141176 .215686 .27451 rg
+BT /F2 8.4 Tf 10.08 TL ET
+BT 1 0 0 1 397.1944 377.2756 Tm (Akun valid?) Tj T* ET
+.156863 .470588 .658824 RG
+1.3 w
+n 421 417.2756 m 421 403.2756 l S
+.156863 .470588 .658824 rg
+n 421 403.2756 m 423.7707 408.5976 l 418.2293 408.5976 l h
+f*
+.988235 .92549 .92549 rg
+.784314 .407843 .407843 RG
+1 w
+n
+54 348.2756 m
+176 348.2756 l
+180.4224 348.2756 184 351.8532 184 356.2756 c
+184 379.2756 l
+184 383.698 180.4224 387.2756 176 387.2756 c
+54 387.2756 l
+49.5776 387.2756 46 383.698 46 379.2756 c
+46 356.2756 l
+46 351.8532 49.5776 348.2756 54 348.2756 c
+h
+B*
+.082353 .203922 .321569 rg
+BT /F2 8.3 Tf 9.96 TL ET
+BT 1 0 0 1 74.88195 374.2756 Tm (KEMBALI KE LOGIN) Tj T* ET
+.141176 .215686 .27451 rg
+BT /F1 7 Tf 8.4 TL ET
+BT 1 0 0 1 63.06 361.9756 Tm (Periksa username dan kata sandi) Tj T* ET
+.784314 .407843 .407843 RG
+1.3 w
+n 367 377.2756 m 184 367.2756 l S
+.784314 .407843 .407843 rg
+n 184 367.2756 m 189.4652 364.7994 l 189.1629 370.3325 l h
+f*
+.141176 .215686 .27451 rg
+BT /F2 7.2 Tf 8.64 TL ET
+BT 1 0 0 1 266.0968 379.2756 Tm (Tidak) Tj T* ET
+.913725 .964706 .956863 rg
+.086275 .541176 .541176 RG
+1 w
+n
+340 315.2756 m
+502 315.2756 l
+506.4224 315.2756 510 318.8532 510 323.2756 c
+510 349.2756 l
+510 353.698 506.4224 357.2756 502 357.2756 c
+340 357.2756 l
+335.5776 357.2756 332 353.698 332 349.2756 c
+332 323.2756 l
+332 318.8532 335.5776 315.2756 340 315.2756 c
+h
+B*
+.082353 .203922 .321569 rg
+BT /F2 8.5 Tf 10.2 TL ET
+BT 1 0 0 1 353.7097 344.2756 Tm (MUAT DATA & KONTEKS AKSES) Tj T* ET
+.141176 .215686 .27451 rg
+BT /F1 7.2 Tf 8.64 TL ET
+BT 1 0 0 1 359.4724 331.7756 Tm (Role + branch menentukan workspace) Tj T* ET
+.086275 .541176 .541176 RG
+1.3 w
+n 421 351.2756 m 421 357.2756 l S
+.086275 .541176 .541176 rg
+n 421 357.2756 m 418.2293 351.9536 l 423.7707 351.9536 l h
+f*
+.141176 .215686 .27451 rg
+BT /F2 7.2 Tf 8.64 TL ET
+BT 1 0 0 1 416.5972 361.2756 Tm (Ya) Tj T* ET
+.917647 .952941 .980392 rg
+.156863 .470588 .658824 RG
+1 w
+n
+324 266.2756 m
+518 266.2756 l
+522.4224 266.2756 526 269.8532 526 274.2756 c
+526 292.2756 l
+526 296.698 522.4224 300.2756 518 300.2756 c
+324 300.2756 l
+319.5776 300.2756 316 296.698 316 292.2756 c
+316 274.2756 l
+316 269.8532 319.5776 266.2756 324 266.2756 c
+h
+B*
+.082353 .203922 .321569 rg
+BT /F2 8.5 Tf 10.2 TL ET
+BT 1 0 0 1 370.4633 287.2756 Tm (NAVIGASI SESUAI ROLE) Tj T* ET
+.141176 .215686 .27451 rg
+BT /F1 7.1 Tf 8.52 TL ET
+BT 1 0 0 1 354.9026 274.7756 Tm (Dashboard, sidebar, modul yang diizinkan) Tj T* ET
+.156863 .470588 .658824 RG
+1.3 w
+n 421 315.2756 m 421 300.2756 l S
+.156863 .470588 .658824 rg
+n 421 300.2756 m 423.7707 305.5976 l 418.2293 305.5976 l h
+f*
+.082353 .203922 .321569 rg
+BT /F2 10 Tf 12 TL ET
+BT 1 0 0 1 35 242.2756 Tm (AREA KERJA UTAMA) Tj T* ET
+.913725 .964706 .956863 rg
+.086275 .541176 .541176 RG
+1 w
+n
+43 170 m
+212.4724 170 l
+216.8948 170 220.4724 173.5776 220.4724 178 c
+220.4724 216 l
+220.4724 220.4224 216.8948 224 212.4724 224 c
+43 224 l
+38.5776 224 35 220.4224 35 216 c
+35 178 l
+35 173.5776 38.5776 170 43 170 c
+h
+B*
+.082353 .203922 .321569 rg
+BT /F2 8.2 Tf 9.84 TL ET
+BT 1 0 0 1 114.3005 211 Tm (ADMIN) Tj T* ET
+.141176 .215686 .27451 rg
+BT /F1 7 Tf 8.4 TL ET
+BT 1 0 0 1 87.27622 198.8 Tm (User, branch, master data) Tj T* ET
+.917647 .952941 .980392 rg
+.156863 .470588 .658824 RG
+1 w
+n
+238.4724 170 m
+407.9449 170 l
+412.3673 170 415.9449 173.5776 415.9449 178 c
+415.9449 216 l
+415.9449 220.4224 412.3673 224 407.9449 224 c
+238.4724 224 l
+234.05 224 230.4724 220.4224 230.4724 216 c
+230.4724 178 l
+230.4724 173.5776 234.05 170 238.4724 170 c
+h
+B*
+.082353 .203922 .321569 rg
+BT /F2 8.2 Tf 9.84 TL ET
+BT 1 0 0 1 309.5393 211 Tm (SALES) Tj T* ET
+.141176 .215686 .27451 rg
+BT /F1 7 Tf 8.4 TL ET
+BT 1 0 0 1 275.3602 198.8 Tm (Inquiry, Job, EPDA, PDA Crew) Tj T* ET
+.917647 .952941 .980392 rg
+.156863 .470588 .658824 RG
+1 w
+n
+433.9449 170 m
+603.4173 170 l
+607.8397 170 611.4173 173.5776 611.4173 178 c
+611.4173 216 l
+611.4173 220.4224 607.8397 224 603.4173 224 c
+433.9449 224 l
+429.5225 224 425.9449 220.4224 425.9449 216 c
+425.9449 178 l
+425.9449 173.5776 429.5225 170 433.9449 170 c
+h
+B*
+.082353 .203922 .321569 rg
+BT /F2 8.2 Tf 9.84 TL ET
+BT 1 0 0 1 487.7015 211 Tm (MANAGER OPS) Tj T* ET
+.141176 .215686 .27451 rg
+BT /F1 7 Tf 8.4 TL ET
+BT 1 0 0 1 473.5556 198.8 Tm (Review, approval, monitoring) Tj T* ET
+.917647 .952941 .980392 rg
+.156863 .470588 .658824 RG
+1 w
+n
+629.4173 170 m
+798.8898 170 l
+803.3122 170 806.8898 173.5776 806.8898 178 c
+806.8898 216 l
+806.8898 220.4224 803.3122 224 798.8898 224 c
+629.4173 224 l
+624.9949 224 621.4173 220.4224 621.4173 216 c
+621.4173 178 l
+621.4173 173.5776 624.9949 170 629.4173 170 c
+h
+B*
+.082353 .203922 .321569 rg
+BT /F2 8.2 Tf 9.84 TL ET
+BT 1 0 0 1 705.728 211 Tm (FDA) Tj T* ET
+.141176 .215686 .27451 rg
+BT /F1 7 Tf 8.4 TL ET
+BT 1 0 0 1 666.886 198.8 Tm (FDA / FPDA, request payment) Tj T* ET
+.917647 .952941 .980392 rg
+.156863 .470588 .658824 RG
+1 w
+n
+43 105 m
+212.4724 105 l
+216.8948 105 220.4724 108.5776 220.4724 113 c
+220.4724 151 l
+220.4724 155.4224 216.8948 159 212.4724 159 c
+43 159 l
+38.5776 159 35 155.4224 35 151 c
+35 113 l
+35 108.5776 38.5776 105 43 105 c
+h
+B*
+.082353 .203922 .321569 rg
+BT /F2 8.2 Tf 9.84 TL ET
+BT 1 0 0 1 109.5158 146 Tm (FINANCE) Tj T* ET
+.141176 .215686 .27451 rg
+BT /F1 7 Tf 8.4 TL ET
+BT 1 0 0 1 85.52272 133.8 Tm (AP, AR, invoice, batch, kas) Tj T* ET
+.913725 .964706 .956863 rg
+.086275 .541176 .541176 RG
+1 w
+n
+238.4724 105 m
+407.9449 105 l
+412.3673 105 415.9449 108.5776 415.9449 113 c
+415.9449 151 l
+415.9449 155.4224 412.3673 159 407.9449 159 c
+238.4724 159 l
+234.05 159 230.4724 155.4224 230.4724 151 c
+230.4724 113 l
+230.4724 108.5776 234.05 105 238.4724 105 c
+h
+B*
+.082353 .203922 .321569 rg
+BT /F2 8.2 Tf 9.84 TL ET
+BT 1 0 0 1 295.423 146 Tm (ACCOUNTING) Tj T* ET
+.141176 .215686 .27451 rg
+BT /F1 7 Tf 8.4 TL ET
+BT 1 0 0 1 282.9412 133.8 Tm (Jurnal COA, aset, laporan) Tj T* ET
+.913725 .964706 .956863 rg
+.086275 .541176 .541176 RG
+1 w
+n
+433.9449 105 m
+603.4173 105 l
+607.8397 105 611.4173 108.5776 611.4173 113 c
+611.4173 151 l
+611.4173 155.4224 607.8397 159 603.4173 159 c
+433.9449 159 l
+429.5225 159 425.9449 155.4224 425.9449 151 c
+425.9449 113 l
+425.9449 108.5776 429.5225 105 433.9449 105 c
+h
+B*
+.082353 .203922 .321569 rg
+BT /F2 8.2 Tf 9.84 TL ET
+BT 1 0 0 1 497.2709 146 Tm (DIRECTOR) Tj T* ET
+.141176 .215686 .27451 rg
+BT /F1 7 Tf 8.4 TL ET
+BT 1 0 0 1 454.8796 133.8 Tm (Monitoring lintas branch, approval terpilih) Tj T* ET
+.917647 .952941 .980392 rg
+.156863 .470588 .658824 RG
+1 w
+n
+629.4173 105 m
+798.8898 105 l
+803.3122 105 806.8898 108.5776 806.8898 113 c
+806.8898 151 l
+806.8898 155.4224 803.3122 159 798.8898 159 c
+629.4173 159 l
+624.9949 159 621.4173 155.4224 621.4173 151 c
+621.4173 113 l
+621.4173 108.5776 624.9949 105 629.4173 105 c
+h
+B*
+.082353 .203922 .321569 rg
+BT /F2 8.2 Tf 9.84 TL ET
+BT 1 0 0 1 685.4494 146 Tm (HR / PEKERJA) Tj T* ET
+.141176 .215686 .27451 rg
+BT /F1 7 Tf 8.4 TL ET
+BT 1 0 0 1 659.305 133.8 Tm (Administrasi, payroll, absensi, profil) Tj T* ET
+.372549 .443137 .501961 rg
+BT /F1 7.3 Tf 8.76 TL ET
+BT 1 0 0 1 282.5843 192 Tm (Menu mengikuti role dan kewenangan; akses transaksi juga dibatasi cakupan branch.) Tj T* ET
+.937255 .960784 .976471 rg
+.458824 .552941 .619608 RG
+1 w
+n
+186 40 m
+655.8898 40 l
+660.3122 40 663.8898 43.5776 663.8898 48 c
+663.8898 79 l
+663.8898 83.4224 660.3122 87 655.8898 87 c
+186 87 l
+181.5776 87 178 83.4224 178 79 c
+178 48 l
+178 43.5776 181.5776 40 186 40 c
+h
+B*
+.082353 .203922 .321569 rg
+BT /F2 8.5 Tf 10.2 TL ET
+BT 1 0 0 1 368.7549 74 Tm (PERSISTENSI TERPUSAT) Tj T* ET
+.141176 .215686 .27451 rg
+BT /F1 7.3 Tf 8.76 TL ET
+BT 1 0 0 1 292.1364 61.5 Tm (Sesi HttpOnly; data aplikasi melalui PHP API ke MariaDB \(bukan local storage\).) Tj T* ET
+ 
+
+Q
+q
+0.0 0.0 841.8898 595.2756 re
+W
+n
+1 0 0 1 0 0 cm
+BT
+/F1-0 12 Tf
+14.4 TL
+ET
+1 1 1 rg
+n
+300 250 300 277 re
+f*
+0.913725 0.964706 0.956863 rg
+0.086275 0.541176 0.541176 RG
+1 w
+n
+353 479.2756 m
+489 479.2756 l
+493.4224 479.2756 497 482.8532 497 487.2756 c
+497 505.2756 l
+497 509.698 493.4224 513.2756 489 513.2756 c
+353 513.2756 l
+348.5776 513.2756 345 509.698 345 505.2756 c
+345 487.2756 l
+345 482.8532 348.5776 479.2756 353 479.2756 c
+h
+B*
+0.082353 0.203922 0.321569 rg
+BT
+/F2-0 9 Tf
+10.8 TL
+ET
+BT
+1 0 0 1 406.753 500.2756 Tm
+(MULAI) Tj
+T*
+ET
+0.141176 0.215686 0.27451 rg
+BT
+/F1-0 7 Tf
+8.4 TL
+ET
+BT
+1 0 0 1 380.925 487.2756 Tm
+(Buka portal web \057 Android) Tj
+T*
+ET
+0.917647 0.952941 0.980392 rg
+0.156863 0.470588 0.658824 RG
+1 w
+n
+338 417.2756 m
+504 417.2756 l
+508.4224 417.2756 512 420.8532 512 425.2756 c
+512 451.2756 l
+512 455.698 508.4224 459.2756 504 459.2756 c
+338 459.2756 l
+333.5776 459.2756 330 455.698 330 451.2756 c
+330 425.2756 l
+330 420.8532 333.5776 417.2756 338 417.2756 c
+h
+B*
+0.082353 0.203922 0.321569 rg
+BT
+/F2-0 9 Tf
+10.8 TL
+ET
+BT
+1 0 0 1 368.242 446.2756 Tm
+(LOGIN \057 PULIHKAN SESI) Tj
+T*
+ET
+0.141176 0.215686 0.27451 rg
+BT
+/F1-0 7.5 Tf
+9 TL
+ET
+BT
+1 0 0 1 369.94 433.2756 Tm
+(Akun diverifikasi oleh PHP API) Tj
+T*
+ET
+0.156863 0.470588 0.658824 RG
+1.3 w
+n
+421 479.2756 m
+421 459.2756 l
+S
+0.156863 0.470588 0.658824 rg
+n
+421 459.2756 m
+423.7707 464.5976 l
+418.2293 464.5976 l
+h
+f*
+1 0.960784 0.87451 rg
+0.772549 0.545098 0.141176 RG
+n
+421 403.2756 m
+475 377.2756 l
+421 351.2756 l
+367 377.2756 l
+h
+B*
+0.141176 0.215686 0.27451 rg
+BT
+/F2-0 8.4 Tf
+10.08 TL
+ET
+BT
+1 0 0 1 397.1944 374.2756 Tm
+(Akun valid\077) Tj
+T*
+ET
+0.156863 0.470588 0.658824 RG
+1.3 w
+n
+421 417.2756 m
+421 403.2756 l
+S
+0.156863 0.470588 0.658824 rg
+n
+421 403.2756 m
+423.7707 408.5976 l
+418.2293 408.5976 l
+h
+f*
+0.988235 0.92549 0.92549 rg
+0.784314 0.407843 0.407843 RG
+1 w
+n
+54 348.2756 m
+176 348.2756 l
+180.4224 348.2756 184 351.8532 184 356.2756 c
+184 379.2756 l
+184 383.698 180.4224 387.2756 176 387.2756 c
+54 387.2756 l
+49.5776 387.2756 46 383.698 46 379.2756 c
+46 356.2756 l
+46 351.8532 49.5776 348.2756 54 348.2756 c
+h
+B*
+0.082353 0.203922 0.321569 rg
+BT
+/F2-0 8.3 Tf
+9.96 TL
+ET
+BT
+1 0 0 1 74.88195 374.2756 Tm
+(KEMBALI KE LOGIN) Tj
+T*
+ET
+0.141176 0.215686 0.27451 rg
+BT
+/F1-0 7 Tf
+8.4 TL
+ET
+BT
+1 0 0 1 63.06 361.9756 Tm
+(Periksa username dan kata sandi) Tj
+T*
+ET
+0.784314 0.407843 0.407843 RG
+1.3 w
+n
+367 377.2756 m
+184 367.2756 l
+S
+0.784314 0.407843 0.407843 rg
+n
+184 367.2756 m
+189.4652 364.7994 l
+189.1629 370.3325 l
+h
+f*
+0.141176 0.215686 0.27451 rg
+BT
+/F2-0 7.2 Tf
+8.64 TL
+ET
+BT
+1 0 0 1 266.0968 379.2756 Tm
+(Tidak) Tj
+T*
+ET
+0.913725 0.964706 0.956863 rg
+0.086275 0.541176 0.541176 RG
+1 w
+n
+340 304.2756 m
+502 304.2756 l
+506.4224 304.2756 510 307.8532 510 312.2756 c
+510 338.2756 l
+510 342.698 506.4224 346.2756 502 346.2756 c
+340 346.2756 l
+335.5776 346.2756 332 342.698 332 338.2756 c
+332 312.2756 l
+332 307.8532 335.5776 304.2756 340 304.2756 c
+h
+B*
+0.082353 0.203922 0.321569 rg
+BT
+/F2-0 8.5 Tf
+10.2 TL
+ET
+BT
+1 0 0 1 353.7097 333.2756 Tm
+(MUAT DATA \046 KONTEKS AKSES) Tj
+T*
+ET
+0.141176 0.215686 0.27451 rg
+BT
+/F1-0 7.2 Tf
+8.64 TL
+ET
+BT
+1 0 0 1 359.4724 320.7756 Tm
+(Role \053 branch menentukan workspace) Tj
+T*
+ET
+0.086275 0.541176 0.541176 RG
+1.3 w
+n
+421 351.2756 m
+421 346.2756 l
+S
+0.086275 0.541176 0.541176 rg
+n
+421 346.2756 m
+423.7707 351.5976 l
+418.2293 351.5976 l
+h
+f*
+0.141176 0.215686 0.27451 rg
+BT
+/F2-0 7.2 Tf
+8.64 TL
+ET
+BT
+1 0 0 1 416.5972 355.7756 Tm
+(Ya) Tj
+T*
+ET
+0.917647 0.952941 0.980392 rg
+0.156863 0.470588 0.658824 RG
+1 w
+n
+324 255.2756 m
+518 255.2756 l
+522.4224 255.2756 526 258.8532 526 263.2756 c
+526 281.2756 l
+526 285.698 522.4224 289.2756 518 289.2756 c
+324 289.2756 l
+319.5776 289.2756 316 285.698 316 281.2756 c
+316 263.2756 l
+316 258.8532 319.5776 255.2756 324 255.2756 c
+h
+B*
+0.082353 0.203922 0.321569 rg
+BT
+/F2-0 8.5 Tf
+10.2 TL
+ET
+BT
+1 0 0 1 370.4633 276.2756 Tm
+(NAVIGASI SESUAI ROLE) Tj
+T*
+ET
+0.141176 0.215686 0.27451 rg
+BT
+/F1-0 7.1 Tf
+8.52 TL
+ET
+BT
+1 0 0 1 354.9026 263.7756 Tm
+(Dashboard\054 sidebar\054 modul yang diizinkan) Tj
+T*
+ET
+0.156863 0.470588 0.658824 RG
+1.3 w
+n
+421 304.2756 m
+421 289.2756 l
+S
+0.156863 0.470588 0.658824 rg
+n
+421 289.2756 m
+423.7707 294.5976 l
+418.2293 294.5976 l
+h
+f*
+Q
+
+endstream
+endobj
+6 0 obj
+<<
+/BaseFont /Helvetica
+/Encoding /WinAnsiEncoding
+/Name /F1
+/Subtype /Type1
+/Type /Font
+>>
+endobj
+7 0 obj
+<<
+/BaseFont /Helvetica
+/Encoding /WinAnsiEncoding
+/Name /F1
+/Subtype /Type1
+/Type /Font
+>>
+endobj
+8 0 obj
+<<
+/BaseFont /Helvetica-Bold
+/Encoding /WinAnsiEncoding
+/Name /F2
+/Subtype /Type1
+/Type /Font
+>>
+endobj
+9 0 obj
+<<
+/BaseFont /Helvetica-Bold
+/Encoding /WinAnsiEncoding
+/Name /F2
+/Subtype /Type1
+/Type /Font
+>>
+endobj
+10 0 obj
+<<
+/Contents 11 0 R
+/MediaBox [ 0 0 841.8898 595.2756 ]
+/Resources <<
+/Font 12 0 R
+/ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>>
+/Rotate 0
+/Trans <<
+>>
+/Type /Page
+/Parent 2 0 R
+>>
+endobj
+11 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ]
+/Length 3209
+>>
+stream
+Gatm>?$"^l&q/qEbgY-\elU7H8Xe^K$PS[IZ*>t?CuoXFMCg%U=,<YMFas=\dDooc`%bE;<IidZ4l+TMoQ1U?io?)cYO`JPQS\4/4XH>TfiLLo-ckY3$th`LNu44RGg,?.1#d1BAY;Tnd*"+CZI!*T$qMYB(I]et5t(:2I!sOt1AkQcWL=D;)V*'@WZe:J'jM:fcq;c'7K1uT\snen=oZ'/52KP-fAuOB3ZVOh63$68?Y&juB!5qY`b8B+m!DT>Es,EU5eKVo8gE=E*\o0[>O7fA80Q\EVn1NCO6_-JH:M"Up@,T(hdm<kSWQX\hSrbTeS2\0+P/['%rk?^DPn<3rO`%4=^]JN,h(F/G)Z#:_'on'7D4>2)DfIq"*P.aF.]O)jG29oi@-)%SnEc`76FFCQ9J;7]8`&.Si#l8,F^(fS2IHSlT?VZea5CNaPUNk(cSlW;Q%-sgrK3l:V$"3Z!QkVCSA4/ks`>C'c9[;-;?0?g#)+-ThmJ).1nG\0a(%WT)[5qW-#i`\kXpZaq"M,ksoT,9NZaW(q/6PoHW&/LkJN0cVjsY6&N2!)mW!mEF.j!SJfb^n\'Cu$-AD"qM-][P3"`cQZ09%(4'*e=Dr@ene==I\]Ap%ebHoBqOqR>#hZ=+gnf7V$jhk7*_6hG#c\/Y)$+1I?C<L`V;utVl`kte8mi;8pFAI/4W/tZZEtu(k4'STX\;3i)9'9[Eop!Z4dl%J=hn3H<Yfo\5h.=p)s,Y(7P]0]%BWc,.Shgme]L.MIH?K>=]P%>daXQ4rj9feT=_]mmlg@s?Tja)lEh1L@825k1pLF_!U^=53`PQT%B"-cj^!@*7cQ`%7[#KUYfS`>nSId8K`FOG$'@h^)0!6D6LN=-ba=M/**o+]Tc_*&,T>@;I]^)kA][,ABX6,,SR.ERDHj2DEIL23?u;0-T(M$S:="qk*d/.;__*.8bi4M8LPY$M&OcIc&Et8\P'.C.O!'T,5pYh?dQ^-qhaO?K1j*AbLpT?iGO'($%$1u[[T>JFS.-j4UY2RE\9m)k4?=Q,WA6O=59gDpm`C5(9"r8KA6:V=C&4-+ld\$Lo4>5GiBZgn.Hca<5*9Z*g%jSuO2-r#JLBj#PBPkU]C=mU$VqG#4a;!m#Yusji+Za44KY\RR5f_p[D7JD4T\F5JLBj#PF`Y`P'N`VjU$.hq<-SYX?RZ[N8K`UmCPO^C0h./iIB/Zc+r@'WWg[QBI8%8;J!L04_(LVqZOt8gM6OHrf0qWI]!PnpI1UH1+97TiZ)MqUA(>V%/rA,&4cq=djfdM3Yj597N9jE.d\V+b+cC-`Mha%Le3]%IT)q;,7ni5$KfJPHRPC[0pMuL;b[Nn1t>?@9]`QqWZs#g2&$T!0G:=)Rp^SO?2[><IDERJ79TB='cF;a=KeZ<]JFm?3TIo?Y`a"R*EQ\KH/KR]M]2/8F9HlHHN=X&oZ@s?:76UE$9!Zu0DlAdFJe:3\qP(mIsr&Wh!`7HWT_iVg*po%IGTrr/$#>@b%:fSX[6.'PsI:`%)OPh[(1Uoko1oa6_:=l2l!C$6q2e<K#(&06^`u?<MqeI+GJ'sjtUm'j&,VP$FPaj4hP#kft#+]jpCk>7j`e2<[:jK_HCF+'9361q:$6oFYou-T"[>Orj:WM#uWeu3UQ9OoWJ5Y%Cno)cl[ZS+l.Sc9h*aqm]&MNE(\+Z4B5rtFp.Qf2uunX^rgMHd9GSB?_J+Bf?#ck8bUagaa_*`^NSp0(WkC<=5+b,X#VZ^6>+=F6<Sh>N[&:iO-[$$T?#iPq"nB4IKj"65J#?O@E3aS'22c-B5c(q!o?RLPjI*CNQE0J!eSYuj?t)uV6("ho`\H41\ra;e?^MI6[H_)2FJ3piEgI%!maR_DJ?=)+$!CMD;O+hj1d]Z`SR+WKod[:d%.L`CAsR`WT)Qu@alMN0P4iRFKJ6h#hN4b]#heALFaF4Ejs97-;XJ8!0u^9X!01`iHJ,\d`?#n>@Z)>le+n[b&"=T,BZiF;C;K'1=d5*Xc0O`17,78H"2Gk3+]7X3G#@Yg"gJ/[t;'`[PHP`k>p1/A!L8j]=W2PR2aXg4u=?1F/A's."E1MCeLjRUZl`@p[N.n`a%jRiS>U[QZ_chZoXOSCmN+B7R7^`$7l"(Q[?QV85c!Am0Ze\0&tB3>up<Xc2HZ@)&Xai3]jhbGQr2DjTQ;mS_(rM>@.4qfg0o"]&a+Uh=AFFSKSLNF9kbug3R1NmYa8Q"%l_*!OX\LRI%-YV<kDeV6&F%;V>nP@GF%&BlM^T>)C-j.s%(lAM(aZ5m(jRE1+hZ%B/rt<R)'n:b+PWR6oKSUd+*/JY%BgiH1`#_].#GbjP=/A8j>YVOF7JdIEbqc3dt"('[s1%oXnn?Gu,_#H#G=g.nB/`D3>mh+)m7:;/'J@oElf6j9!.Q_6/J*J2^iSOu^?`??W=])A-DCJM><T0H<r/X=L$.s(JqAX3M`/cdor81HhX`o0^9'\'^/=]s709!ne"<dS>/PrJnEX^)_&<b?Vb[9JKq_-rG5eR=R4aD/1jGPCD+#-mGd+Rdt75Tm?<d*>Z4"n\,Y)3+OR_%9>[A2G?dDF(&Fq")aD0I6ZFPMon/qV8iu)P4(Ahu\8f;bk\DpoL`0VB:skcm6`qaeiZJfgCiqSAfcZdb=C18bR"lbi@To`1aQm8Lo^h(O+;NMT[9;G+$k&c;u7i6)bYU!?sR(C5!.a>+qe2+0\EA-oDtV0*h<"FK4p+5+S'#Uf2Cs\9,"h[o/0rFL&3\0GK:aZ8O[aC5mB2e2h16\#ph+[hC1?S4Q5O78tPH1^BpG.<AEP\@S)g`ZN8daS!f&1qNe!:28.*FW,8LM<=e1.U'!#X0Y.]aB#3sp$9K!8S;t`'<9*dmm<K_:t1`j1"d?.4S`8(8`gT"hGTog,<KK*L=&ge*o&GQ=j<`,]6enNW6>9B>r:+?+k/KP&CdpFX=TD6jq@lGeI.X!+&[J_ebp)O0\BW]Pa=JoF(!@(5+keGb7E*8eS%%(K#pKMH(UH"c)7ob!#VOVo,(<T:,NPYLr&itcuL\Dle6WgVmc:]L]qA7fo<Cb<Q4TCp_sn<_ho,2lt$@JnAlfH[c0-^p).)YV<L$6%+qijo""T0BqWpsgZ%`EO<s]`NK%VNPJTD1GD*[L[K';N/M/Zk#q9dnEG.<jZf_*kQbQkZk_3ogS(bf],YaRhq=0&N]0m?BM5KlbD'6Ol!M1C1$3~>
+endstream
+endobj
+12 0 obj
+<<
+/F1 6 0 R
+/F2 8 0 R
+>>
+endobj
+13 0 obj
+<<
+/Contents 14 0 R
+/MediaBox [ 0 0 841.8898 595.2756 ]
+/Resources <<
+/Font 12 0 R
+/ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>>
+/Rotate 0
+/Trans <<
+>>
+/Type /Page
+/Parent 2 0 R
+>>
+endobj
+14 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ]
+/Length 3230
+>>
+stream
+Gatm==``=W&q8H9kbkDJPa<OGK%rJ)dC,S<g6&eKP20*^$R@Gb/a=11b#GD7a)Bu\#hk0V:/nAOfauQe!5:W_+N?WTrm+XGVc.he6%De!IK@;1%b#21:'XXd;C35K1hIW%&2?dFP!OLT=Q<@HAON@c+QXk@dk$1uKt;dfD[+8ks6r+fRKAV?22sb7*%+Jh`^(lgEgj/hfDPL*"=D$9IiR<?@@ViH0H<gG(DmZISE?I88Nut[V@PA/j4J%i1S]17V6/`+l:VbGdYnj&6Bj2rKl@BE_#ac&S`!*0a1g1`-_Rp&HLk-:-]l[;S,KqO_,u+aZ`6"40<8R<^o;)2pF!1ACY0EgU+TM>XTQhBPV^0%Wo3S),?b>>]Z7_'-*nFhON,^d*)[O,%O1iXcQM4bZA;)<F;me:7RF:940X\GE2@k$+&lN(j_DH-)u(LKb4XRgm8-SYm;&((o`D+=M$&[\Ej$:SG,8>4^"G@>26O\DED"pAkZ3ehBLFYJ[c/.:"Wjg/,;S5VHm\>=K$RE67kZ&QpnS46#+)ScnQZ_):V#<r!e1^2"!UY$,.;-i)XrE'A;+P,EJiZN1$!riMc.Bi,?"E^Hsk$[qT4IcU'.s;A!FB[[%s"T><O_pR%O^.A^ZPMd;cM][$r#5;*!((fJ+#1;6]'Ui-oYAjuL%pp68%'K01o;!X6`Q-oOu!m,1S^3;o4?+.H;UEWiKJVa]+*'0[]YIIn+'2N>WuWA0F2')+->;:8(M36slJC(D-B>-6rk+Q2\;_d;BllXiAr0C!aXWR\GYEFaHG!LrJZgoOKj*>)4$,9`pH).:UJBqV\hGF2iBf#&254\VOclskp8!)kK.0ZD+39XS@7.?9mGB-F.b)O2QC,>@nJoN$>j9Sk$h>Y*cum4^sRQm.8K?KEEQa5b:dVr?]]J0ML2-400DFF^r&boT'I[CRl'\/F2@%"U4LLMmM_f1rH4L"glU(\;6;K3C1pQQDHa!DLEgA:P9III>[sZ6X3]?2NmTYV:X5pU-Sd,:R-X3/5W#UuoJ>mo,[[E9r$]ib"E$YtR0tNHV@A[LEQFr<,H^h,G=b:`,Ce0Q]Y`_i&>R28@TUFF`-!s4q/Eq.%k"i!pZFHJk=A$o*Zpn+l6i3\P\GZ[^Vos*4M!ZSW'ahCn@eHQR,q]D"u_h>:U(lok1ZD'F3+G.[.Z*.X(2GU-Od%.d9`@1^)1dal62r7$oFP,WLVm22\rHXX&.&Bt$$6RLSa2IpQ-6H;X*N(?4XN>aR.GKq_G6_&L(k*::k`]FVZ6ab'^*j+_d8mgOZSjO%)KTe.8=C_GY/uLY[q:2NnM=i,!1/&k<WeeZCJnF*i>SX<-W_-A/3e>a'#r'i_04@^qMgD8CV+lg_V2\N2P9GNA)Eg<&T^5eL/+c7nQh(W;*:,+I48W0S]8]06]mUKNE6cTMlQn*@jn-:<P9h9G*o`Q?U)d4h&8!FI7gj/#k-)E&1:9W9*&nlo1?9:Js3l"^QMo0K&na<n[.m%e!65#G@E*#5o<`/;)@5dL]?j=e&Vba1#,0q8l$,tN7XXEtdYD3tB!O3Gh!CF#6U-K57QSY)#oi_()2*H'AcfR(VVf'0)u@5d2Y;>24X7^nhMRA[:/Z2FBnfg=m[Pm^8,;@bpijg*c>Gh+VRJU[bYPEta,Bt$/r^#e5O7>/-^us(,-=t_9'su?e[h^f?&[H'X_3(.^a'=LD4#E2-Orl64"Rt9'?b96)g(T28^Q_ANaOsf5Jffp)Hb@!Fi;LlqLr)DM<.\-Buc0hkVCq_%hUtr@9I8-PdA+"d+8468R.#4j2o)ar0T2Ga3D9'XCj^boZX45Z""Kk^jKVeC@`%Sfagdei#!]ChL/?RkVff=NRN9$p<Vd;3?f%F$/,c]!F;Rfo3T]8\c^m6/IZ])<A%[QUE5F2lc#_bJ\"r!CL-o)UeRt.CLb)^lXE$Wen*Gt?s#6oTjd3No]:hh^CCY[A&]2"$H?=/pN*hl?EV,X-Ni0$0b%_=BSUpYA;GSqOq@@5'n+l$2Vg6RdO`>M-Ni0$0ob=]RscY-m_'O(,O$H.q\Aa(r#4A"YWiiS;+QiW6tI!!pIRQ[]bjL>@/L=[J][#'0PJ,%#Ou*pCV.kibju)A:A3sA'S]1"b]M>%*ULr!<k#\u0*S(s=.[3DO&[A\=@qq"b[OpZ)r1Yo&\tkah#a2CDSo*In%T>4:U9$fi.J9Mn3<0c=g9/lJG3RSGX&'&CtfK=&XiO8!P[G8+cfhQ,]&U)IZ&k!BT\C\77)SA$0eoi]G_RT?:E2]YFrAa<rh*Q.iEZb"7SZ`;B"kY-KpQHk1AcTE0]=t>F5i&nhE<]8#J<GD=aXJdJMP25LE2CD#iWnUd5CHR,O5gM22[!]$U8MFF1,=l?Q718t@:\'Hk$tdT=Ea5qP^]m8l*N'%cb.+4W%u_`m%bL](Q6j=dcfTP["*ZqUgQ>e9sFZPPA+q@*O`dobdSA_*aPm8t:mhOF,4QLN1+P?dnJh3,5-p5BRRp3/+1'6Bq(-S$Isp0]s/AB2s/o58H=7cd1=U1`Ogcs-$[S:*_<PU&5\o:Uoc-OBG9E&=(iI`V*mN$jseZcd?;rONVm$B'.STX%?BetQ,&f94G@#Hd.!C/groY&"G$/(Ua"S,&,1I:M\^+rDE5_<HfmJ:le-h-&,P<Ysff*-kWm]4.Z*<!iB[WtFa%M'=oZlQsdD<IIq6o;K#*2j!)!10eOs]o"?T)XkAE<4-Q9rN>oG]7h9^Bpsd$pLJeu5Gg_?d8bM*djtgqcFU%d6R#c^G\9UriS>._n"'sWm`,`n*B3TH?0qn8W)5R<4Mn^;6#X_4_E2B#).s#9@bl$0h4TP<]nGWhEcj1,:2Z'tFBflDYm+i'mXTbo_5r&dg:RW=s0Y.Khl-tF7AH/^Ha=30^]1/eTPEpK2nt,ibU+![`@H[J&+sf0TMUB'+%oTXW[Ho#(fD8XD4B9V*CV[&Wc\-ooZnFuO0[<IIu.ZR@6J9[mBeH[SQEhHMZ+QU6Ws`O6`m!kYP8_Q<EN?1@?4^/-a<b$+dp6EC"2CnrB/:K$mtYr_GS&O8CXGs_,Nd`bQ/9/=Qm/UrBrrfl$F\_l!>rBQ39Re4q9+]o@r+bps47`&g^e\%7I7*Y/4I!\F#FaK[G7(Nc)<r5N`DA=&_Y.VO%,HEt4FHR/l&/Z6J)39nQ9ul<EK[kJ-VtK`AWPUAJ8^Q#=K'fUHXYnuC46e_bA@]$SIP#>u=n#U'J+rr^&68(R~>
+endstream
+endobj
+15 0 obj
+<<
+/Contents 16 0 R
+/MediaBox [ 0 0 841.8898 595.2756 ]
+/Resources <<
+/Font 12 0 R
+/ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>>
+/Rotate 0
+/Trans <<
+>>
+/Type /Page
+/Parent 2 0 R
+>>
+endobj
+16 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ]
+/Length 3059
+>>
+stream
+Gatm=hfIO1&q8G>Ytm;q:<*nk8:nt=K,^_FS(-sV:7q@a8[M3M+uQ0`N+`"-hdZ,>]VMsU)U1gb"L2'V$fKcn(rZ2XoY&o[r,N6"Iq?D.\@r!`,7`<IiU-:^MFE\?.7?atQ:V-TR]n=rTtam?fJQ<Z-n2GA"D<i.V1;f9?bt!F"WG8h^.5%6@"gA,`6L2'B?#jo6^BNFl$<k)rVl'Zb=B'gH[5VP_jAPjn1U#-B:!T1jn%0ucZ":Cf.W'hj`O-ia-!T$$hT_G&;cQ+-6Oee,0;V#N#OU+N,q5Iflg`3ol09Z:bUf+lK)$RX871RKX8q#)r"lYhC`4e><&h`C3/b<^lq=YPbeNnC%*U?)A?0?&1<uS)T*Ua>\K3qCZ+e.;QoR&,&TGS0e7;U)M96VeD/485aDGrN51U)IB<0E?%7OB@"hqTjFCRZB'`r3oiorB*Br,!]5_2c8":YqU[LZ0-]j+\`\-ou=?B>V-;dZ]@>En4&pQD-OqfuIkK=9@A,%S(;GiX6E2eX5_;IbP$&h63h[*AW0_i(i(S!ijAi^(l"cj>#2Q5aM:QjWNc=0a@,dK6M-&kjZZ<8T@(PV1V<5G:Kd<:8SY_I*BVehS::2:VZ).c7!qaYAg9I\@!Z<<j_4D9uAS?k,dlbPD9Mn?q]0E,j)R4V?,ZtC59rLH[#6kZ?kKcVPV.R*n2ipu+#p$1o?djbdTO(6Ss2?oc7-4]6%pF<;o+7rQg^`lPu"ro",U8W3pq`N+_i3$[[M?0:ZWHo_K]t@KYL_g6450Ab]oY%YED<'qc(D1/F!7s4_,%b[rH*_HW]4UH0krn]dZbRe9@X)-ce=qUCN5#PB_X/ab1Ih3?#G]X5].fbuiGRJnIS2ciU:ogLZMHIA+s6obGZ[^+:"Tm(,k7O23<7Snd]hE]7Z41;Z>p.!'-:+'#GAY?o$$g!qL&]IE?#5KLT9SW$0+kT_\1P6Cc?Q2fSm_QgK4=d^/i-J2+ope;7M9(Sr5Ndl=ml$T%3k"I*AJ/a2na8h"D5'.gO/M7iGUdgLtD\HlPqE:Wq00mpqKlDq:N!+nFL`Z]S>Lb`Q8UFpCpOi=b!p3n&J$W7m#A(hJ]t+Id3Q81.174;Gs@n5Q2^^f/&ii(iur]13"'lYX">!dKT8q%Rc[Hbca'!:H;`B.O$FYl/sb73#i'E]@)_U3i,TS:*'"2<Imt<F</ThL4!TclFU$WcY@Z-jm`?/T-AZ9$NTR6mWIfS1BJo3%/O%7?3"/b$eO5^B$44+ZC2C7)7&6/a3R#M`@@oV$,STe:=#[22(6'3OVp49t31naVhuW@qVrb!R(+-pAD#AJ=r1mdg'Y:T]l13*1_']j[D;lkk?Us2#[4O'<8+B+5X/L3t#QmirHLNWX&pC.,u1Rs.D/b30*<R_V""%-!cPCABNSqcuGl+1Ho;cSu!TI)qB#1I:0#*)mIgc,C&MI0)-5N8D^[54EpPi4J1'rqpd41pC=V90Zio!jEaXL;"4n`$RO*n<kn+kE$r)TLgV&&cg^W/Rg6cm3'lUshIGbV84/iTC-2lUV.sqa;E9`pWSY8F?P"C6cfT20+G=j?JhXXB\+1"=nc@(L#6+O7gWQ)Hb8WS0RQl;!F)RteBkZeL'@HP*D]^6GoIZ1=2P0+qGlECRUjB)I)>]Z%SH27DC4q-*SI<7A+sd*>*);(aK^qk1q[/eg:*/B@G;jXH\G!CS?O,=NhN+\HggD^j#MH9GX.@rVo_R%r&L7DN5rspZj*<u7k5cW!s$@W9!`i$mnSi:c(l3fhphV'l+V*NE=:hB(#Uga&7c<8\[bL>4Q93mEHNh!;`G:RITc*nELGbZ/"7?SGLmap,/2Mf#1$(G'6(qWKWk>PMNO"@7D4Y,H)C#PUq6%NZ'.V,S03.%)n:eC#<,ldPOj%tHNV9@B[U\#Taq\s\<5j$;;,8'ibY)5S^NoG8bN8E9jh&Qr2AXt;R[X(V8cQl]P[^YNXM#@n)RQJXU/#<c[VEYA_cis[f6&j;bC^I?QFu[^[KK`3K$SsAK6G(QEk\(eo0oF-l0!'$Y524=Fp/D^]nL=:Q4L9VJ&Bs^5/G3Dn)\$i(@mWRKgh)3qDU^%WRFkl=UQ9:XV4O6PL0_q+N&#8JflSS7SjI66.;K4a8uLP[:^_?7LasefE-%<glK,u%BrH'-c2PuO@Qc^'>kCik<Z+HH6C"q#%f"uQpj";;]UiSI1cT88_9?_:.>m,bT`[1M0iEY8O<ESDU:#s+dcg-q-Y!7`;N%]op.4'X*&iDs2(qBDuhSbOj+/eDQjsB%D]&e!9We[5UFdA8I,;A?/oHWBe:hUJG;82&5*'6+:/(!\j:[AKE.1Ck6%(d"Q43E"Y-=J/K>AH*Nm0[AeWpF>g'b2C1.U.WC08f?*E[pe\-'I>>t2FL[',iS*!hZQ7=PE[9Vfrk^(c7Lm!V&W1kThdZS#\?htru;-@^;.lOcr.n`<HWoeDV7g_2?.8cEE*+.E[6sfBifdeRO/45P?/:3ppXPU[:_?I1o3&Pu\>18VchqdV^Hq:T1Q#0Q=F"'g^.at[+k414\P_Kla<M.&e4pj>KU.mO'N<R5a-4plYp[](JS#%lis1>=$A1k3qpK^uF]3bI%da[QS(itW2fZQ&;X<obSM]&I^\J,%0di:9S.1KG)WeCQ*;,ko))c/,m"iG<bC=#hJLti]CQJF`&-)+.gV.DT6[OgCClK&5noT+#E@5ZnN@IaZZ#/_D52#<ZHDSLAfoRcEA=;0Rp\X[/(`(%6Rb4C^_VDKP]WsXoqAME#(k`'Bsiq('U-4s.Jp[]Y4(\S@JF\_DUc0fSa+'"_[$5V>WptC^s4$9)`,MQ:HPF.?@&DU7jM.f,p-fRh,BOjbUIcA:qKSa,,&!q!&6Z+_q<dL8fdJ8g@Jn3@"UE@c<M3&moT-qJ.E9)9Rc%nB_4CH;/'j!4hid/NhY,aQVd"_B$A$O#WrguL5:Oml35KNJ`^A'<6,Ulc%H%Ju&2_Of"D\_WngTd"nUu/b42]UnUU2>S&jIsK/$[-`]D%<alNB+b5[Pp+!p$8=.+4MH9j,)B9)lc(/V?)VT!G]S.B`~>
+endstream
+endobj
+xref
+0 17
+0000000000 65535 f 
+0000000015 00000 n 
+0000000054 00000 n 
+0000000134 00000 n 
+0000000183 00000 n 
+0000000438 00000 n 
+0000014371 00000 n 
+0000014478 00000 n 
+0000014585 00000 n 
+0000014697 00000 n 
+0000014809 00000 n 
+0000015011 00000 n 
+0000018313 00000 n 
+0000018355 00000 n 
+0000018557 00000 n 
+0000021880 00000 n 
+0000022082 00000 n 
+trailer
+<<
+/Size 17
+/Root 3 0 R
+/Info 1 0 R
+>>
+startxref
+25234
+%%EOF

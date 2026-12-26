@@ -1,4 +1,4 @@
-export type UserRole = 'ADMIN' | 'SALES' | 'MANAGER_OPS' | 'FDA' | 'FINANCE' | 'ACCOUNTING' | 'DIRECTOR' | 'HR_ADMINISTRASI' | 'PEKERJA' | 'HR_ADMINISTRASI_LGF' | 'PEKERJA_LGF';
+export type UserRole = 'ADMIN' | 'SALES' | 'MANAGER_OPS' | 'FDA' | 'FINANCE' | 'ACCOUNTING' | 'DIRECTOR';
 
 export type Currency = 'USD' | 'IDR';
 
@@ -162,6 +162,7 @@ export interface AccountingPayableSourceItem {
   vatAmount: number;
   total: number;
   pphRate?: number;
+  pphManual?: boolean;
   pph23Amount: number;
   paidAmount: number;
   currency: Currency;
@@ -382,6 +383,7 @@ export interface PaymentVoucherItem {
   total: number;
   pph23Applied: boolean;
   pphRate?: number;
+  pphManual?: boolean;
   pph23Amount: number;
   paidAmount: number;
 }
@@ -437,6 +439,7 @@ export interface PaymentBatchCorrectionDecision {
 
 export interface PaymentBatchCorrection {
   id: string;
+  approvalPolicy?: 'ACCOUNTING_SIGNER';
   correctedPrintDate?: string;
   correctedBankCharge?: number;
   bankChargeExchangeRateUSDToIDR?: number;
@@ -470,6 +473,7 @@ export interface PaymentBatch {
   paidAt: string;
   paidBy: string;
   accountingSignerName: string;
+  accountingSignerUserId?: string;
   bankTransferReference: string;
   paymentProofName?: string;
   paymentProofDataUrl?: string;
@@ -939,14 +943,6 @@ export interface JobCall {
 export type ActiveTab =
   | 'DASHBOARD'
   | 'NEWS'
-  | 'HR_WORKSPACE'
-  | 'HR_ATTENDANCE'
-  | 'HR_LEAVE_APPROVAL'
-  | 'WORKER_WORKSPACE'
-  | 'WORKER_ATTENDANCE'
-  | 'WORKER_LEAVE_REQUEST'
-  | 'WORKER_DOWNLOAD_PAYSLIP'
-  | 'WORKER_DOWNLOAD_ATTENDANCE'
   | 'ACCOUNTING_DASHBOARD'
   | 'ACCOUNTING_WORKSPACE'
   | 'ACCOUNTING_ASSETS'
@@ -982,6 +978,7 @@ export type ActiveTab =
   | 'PDA_CREW_DETAIL'
   | 'FDA_INQUIRIES'
   | 'FDA_QUOTES_EPDA'
+  | 'FDA_JOB_INVOICE_MONITORING'
   | 'FDA_AMOUNT'
   | 'FDA_PDA_DETAIL'
   | 'FDA_CREATE_VOUCHER'
@@ -1011,7 +1008,6 @@ export type ActiveTab =
   | 'FINANCE_HISTORY_REPORT'
   | 'FINANCE_RECEIVABLE_INPUT'
   | 'FINANCE_RECEIVABLE_HISTORY'
-  | 'FINANCE_PAYROLL'
   | 'AR'
   | 'PRINCIPAL_INVOICE'
   | 'CLOSING';

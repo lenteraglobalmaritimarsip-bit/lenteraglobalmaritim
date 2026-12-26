@@ -160,6 +160,10 @@ export const FDAView: React.FC<FDAViewProps> = ({
   const [editingResultAmountId, setEditingResultAmountId] = useState<string | null>(null);
   const [resultAmountDraft, setResultAmountDraft] = useState({ description: '', tariff: '', amount: '', remarks: '', vatApplied: false });
   const [msg, setMsg] = useState<string | null>(null);
+  const [fdaItemSaveError, setFdaItemSaveError] = useState<string | null>(null);
+  useEffect(() => {
+    setFdaItemSaveError(null);
+  }, [activeJob.jobId]);
   const [editingAdvanceReceipt, setEditingAdvanceReceipt] = useState<PrincipalReceipt | null>(null);
   const [advanceReceiptEditDate, setAdvanceReceiptEditDate] = useState('');
   const [advanceReceiptEditAmount, setAdvanceReceiptEditAmount] = useState('');
@@ -586,6 +590,8 @@ export const FDAView: React.FC<FDAViewProps> = ({
 
     return matchesMonth && matchesSearch;
   }).sort((first, second) => second.jobId.localeCompare(first.jobId, undefined, { numeric: true }));
+  const isFDAQueueEligible = (job: JobCall) =>
+    job.managerApproval?.status === 'APPROVED' || job.currentStage === 'FDA';
 
   const epdaItems = activeJob.quotation?.epda?.items || [];
   const normalizeActualCategory = (category?: string) => normalizeCostCategory(category ?? '');
@@ -656,11 +662,12 @@ export const FDAView: React.FC<FDAViewProps> = ({
       tariffType: item.tariffType,
     });
   };
-  const fdaResultRows = epdaItems.map((item) => {
+  const epdaResultRows = epdaItems.map((item) => {
     const actualItem = findFDAItemForEPDAItem(item);
     return {
       id: actualItem?.id || item.id,
       sourceItemId: item.id,
+      actualItem,
       category: normalizeCostCategory(item.category),
       description: actualItem?.description || item.name,
       amount: Number(actualItem?.amount ?? item.amount) || 0,
@@ -671,6 +678,36 @@ export const FDAView: React.FC<FDAViewProps> = ({
       pph23Applied: item.pph23Applied ?? false,
     };
   });
+  const linkedActualItemIds = new Set(
+    epdaItems
+      .map((item) => findFDAItemForEPDAItem(item)?.id)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const standaloneActualRows = actualList
+    .filter((item) => !linkedActualItemIds.has(item.id))
+    .map((item) => ({
+      id: item.id,
+      sourceItemId: undefined,
+      actualItem: item,
+      category: normalizeCostCategory(item.category),
+      description: item.description,
+      amount: Number(item.amount) || 0,
+      currency: item.currency || viewCurrency,
+      tariff: item.tariffDescription || describeTariffFormula({
+        description: item.description,
+        category: item.category,
+        basis: item.calculationBasis || 'PER_GRT',
+        quantity: Number(item.quantity) || 1,
+        cargoQuantity: Number(activeJob.inquiry?.cargoQuantity || 0),
+        absoluteValue: vesselMaster?.grt,
+        rate: Number(item.tariffRate ?? (Number(item.amount) / (Number(item.quantity) || 1))),
+        tariffType: item.tariffType,
+      }),
+      remarks: item.remarks || '',
+      vatApplied: item.vatApplied ?? false,
+      pph23Applied: item.pph23Applied ?? false,
+    }));
+  const fdaResultRows = [...epdaResultRows, ...standaloneActualRows];
   const totalEPDAAmount = Math.round((fdaResultRows.reduce((sum, item) => sum + item.amount, 0) + Number.EPSILON) * 100) / 100;
   const sortFDACategories = (categories: string[]) => [...categories].sort((a, b) => {
     const rankDifference = getCostCategoryRank(a) - getCostCategoryRank(b);
@@ -785,7 +822,7 @@ export const FDAView: React.FC<FDAViewProps> = ({
   const balanceDue = Math.max(0, fdaAmountDue - advanceReceived);
   const totalEPDAReady = jobCalls.filter((job) => job.managerApproval?.status === 'APPROVED').length;
   const totalPendingFDA = jobCalls.filter(
-    (job) => job.managerApproval?.status === 'APPROVED' && job.currentStage !== 'CLOSED' && !(job.fda?.fdaApproved)
+    (job) => isFDAQueueEligible(job) && job.currentStage !== 'CLOSED' && !(job.fda?.fdaApproved)
   ).length;
   const totalFinish = jobCalls.filter(
     (job) => job.currentStage === 'CLOSED' || job.fda?.fdaApproved || job.status === 'CLOSED'
@@ -912,7 +949,50 @@ export const FDAView: React.FC<FDAViewProps> = ({
     window.alert('Rate master data berhasil diperbarui atau item baru berhasil ditambahkan.');
   };
 
-  const handleAddActualCost = (e?: React.FormEvent) => {
+  const persistFdaItems = async (
+    updateItems: (items: FdaItem[]) => FdaItem[] | null,
+    successMessage: string,
+  ) => {
+    setFdaItemSaveError(null);
+    const showSaveError = (message: string) => {
+      setFdaItemSaveError(message);
+      setMsg(null);
+    };
+    try {
+      await db.refreshRemote();
+      const currentJob = db.getJob(activeJob.jobId);
+      if (!currentJob) {
+        showSaveError('Job tidak ditemukan. Item biaya FDA tidak disimpan.');
+        return false;
+      }
+      const items = updateItems(currentJob.fdaItems || []);
+      if (!items) {
+        showSaveError('Item biaya FDA sudah berubah atau tidak ditemukan. Muat ulang data sebelum mencoba lagi.');
+        return false;
+      }
+      const result = await db.updateJobAndPersist(
+        activeJob.jobId,
+        { fdaItems: items, currentStage: 'FDA' },
+        `Updated FDA costs for ${activeJob.jobId}`,
+      );
+      if (!result.saved) {
+        showSaveError(result.error || 'Item biaya FDA gagal disimpan. Perubahan tidak tersimpan.');
+        return false;
+      }
+
+      setActualList(items);
+      if (successMessage) {
+        setMsg(successMessage);
+        setTimeout(() => setMsg(null), 3000);
+      }
+      return true;
+    } catch (error) {
+      showSaveError(error instanceof Error ? `Item biaya FDA gagal disimpan: ${error.message}` : 'Item biaya FDA gagal disimpan.');
+      return false;
+    }
+  };
+
+  const handleAddActualCost = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (isFDAReadOnly) return;
     if (viewCurrency === 'USD' && !hasValidExchangeRate) {
@@ -925,12 +1005,6 @@ export const FDAView: React.FC<FDAViewProps> = ({
       setTimeout(() => setMsg(null), 4000);
       return;
     }
-    if (activeJob.managerApproval?.status !== 'APPROVED') {
-      setMsg('Actual Cost belum dapat diinput. Tunggu Manager Approval.');
-      setTimeout(() => setMsg(null), 4000);
-      return;
-    }
-
     const quantity = Number(actualQuantity) || 1;
     const autoTariffValue = calculateTariffForJob({
       vesselGRT: vesselMaster?.grt || 0,
@@ -953,18 +1027,20 @@ export const FDAView: React.FC<FDAViewProps> = ({
     }[newActual.category] || 'Biaya FDA';
     const quotedReferenceValue = 0;
 
+    let updateItems: (items: FdaItem[]) => FdaItem[] | null;
+    let successMessage: string;
     if (editingActualId) {
-      const updated = actualList.map(it => it.id === editingActualId ? {
-        ...it, description: normalizedDescription, category: newActual.category, vendorName: newActual.vendorName || 'Vendor / Pelindo',
-        invoiceOrVoucherNo: newActual.vendorInvoiceNo || `AUTO-${Date.now()}`, quantity: quantity,
-        amount: calculatedAmount, estimatedAmount: quotedReferenceValue,
-        varianceAmount: calculatedAmount - quotedReferenceValue, remarks: newActual.notes, tariffType: currentTariffType, calculationBasis: newActual.calculationBasis, tariffRate: actualEntryMode === 'AUTO' ? Number(newActual.rate) || 0 : actualTariff,
-        vatApplied: newActual.vatApplied,
-        attachmentName: newActual.attachmentName || it.attachmentName, status: 'APPROVED_BY_FDA' as const,
-      } : it);
-      setActualList(updated);
-      db.updateJob(activeJob.jobId, { fdaItems: updated, currentStage: 'FDA' });
-      setMsg('Actual Cost diperbarui.');
+      updateItems = (items) => items.some((item) => item.id === editingActualId)
+        ? items.map(it => it.id === editingActualId ? {
+          ...it, description: normalizedDescription, category: newActual.category, vendorName: newActual.vendorName || 'Vendor / Pelindo',
+          invoiceOrVoucherNo: newActual.vendorInvoiceNo || `AUTO-${Date.now()}`, quantity: quantity,
+          amount: calculatedAmount, estimatedAmount: quotedReferenceValue,
+          varianceAmount: calculatedAmount - quotedReferenceValue, remarks: newActual.notes, tariffType: currentTariffType, calculationBasis: newActual.calculationBasis, tariffRate: actualEntryMode === 'AUTO' ? Number(newActual.rate) || 0 : actualTariff,
+          vatApplied: newActual.vatApplied,
+          attachmentName: newActual.attachmentName || it.attachmentName, status: 'APPROVED_BY_FDA' as const,
+        } : it)
+        : null;
+      successMessage = 'Actual Cost diperbarui.';
     } else {
       const item: FdaItem = {
         id: `ACT-${Date.now()}`, jobId: activeJob.jobId, itemCode: `EXP-${Math.floor(100 + Math.random() * 900)}`,
@@ -975,12 +1051,11 @@ export const FDAView: React.FC<FDAViewProps> = ({
         vatApplied: newActual.vatApplied,
         status: 'APPROVED_BY_FDA', attachmentName: newActual.attachmentName || undefined,
       };
-      const next = [...actualList, item];
-      setActualList(next);
-      db.updateJob(activeJob.jobId, { fdaItems: next, currentStage: 'FDA' });
-      setMsg('Actual Cost berhasil dicatat.');
+      updateItems = (items) => [...items, item];
+      successMessage = 'Actual Cost berhasil dicatat.';
     }
 
+    if (!await persistFdaItems(updateItems, successMessage)) return;
     setShowAddActualModal(false);
     setEditingActualId(null);
     setManualTariffText('');
@@ -989,11 +1064,10 @@ export const FDAView: React.FC<FDAViewProps> = ({
     manualTypeDefaultedRef.current = false;
     setAutoSelectedItemKey('');
     setManualItemReference(null);
-    setTimeout(() => setMsg(null), 3000);
   };
 
   const openEditActual = (it: FdaItem) => {
-    if (isFDAReadOnly || activeJob.managerApproval?.status !== 'APPROVED') return;
+    if (isFDAReadOnly) return;
     const quantity = Number(it.quantity) || 1;
     const calculationBasis = it.calculationBasis || 'PER_GRT';
     const tariffType = it.tariffType || (calculationBasis === 'LUMP_SUM' ? 'FIXED' : 'VARIABLE');
@@ -1024,25 +1098,20 @@ export const FDAView: React.FC<FDAViewProps> = ({
 
   const updateActualRemark = (actualId: string, remarks: string) => {
     if (isFDAReadOnly) return;
-    const updated = actualList.map((item) =>
-      item.id === actualId ? { ...item, remarks } : item
-    );
-    setActualList(updated);
-    db.updateJob(activeJob.jobId, { fdaItems: updated, currentStage: 'FDA' });
+    void persistFdaItems((items) => items.some((item) => item.id === actualId)
+      ? items.map((item) => item.id === actualId ? { ...item, remarks } : item)
+      : null, 'Catatan Actual Cost diperbarui.');
   };
 
   const deleteActualCost = (actualId: string) => {
     if (isFDAReadOnly) return;
-    const updated = actualList.filter((item) => item.id !== actualId);
-    setActualList(updated);
-    db.updateJob(activeJob.jobId, {
-      fdaItems: updated,
-      currentStage: 'FDA',
-    });
+    void persistFdaItems((items) => items.some((item) => item.id === actualId)
+      ? items.filter((item) => item.id !== actualId)
+      : null, 'Actual Cost dihapus.');
   };
 
   const startEditResultAmount = (item: typeof fdaResultRows[number]) => {
-    if (isFDAReadOnly || activeJob.managerApproval?.status !== 'APPROVED') return;
+    if (isFDAReadOnly) return;
     setEditingResultAmountId(item.id);
     const sourceItem = epdaItems.find((source) => source.id === item.sourceItemId);
     const actualItem = sourceItem ? findFDAItemForEPDAItem(sourceItem) : undefined;
@@ -1079,7 +1148,7 @@ export const FDAView: React.FC<FDAViewProps> = ({
   };
 
   const saveResultAmount = (item: typeof fdaResultRows[number]) => {
-    if (isFDAReadOnly || activeJob.managerApproval?.status !== 'APPROVED') return;
+    if (isFDAReadOnly) return;
     const amount = parseTariffNumber(resultAmountDraft.amount, Number.NaN);
     if (!resultAmountDraft.description.trim() || !Number.isFinite(amount) || amount < 0) {
       setMsg('Description wajib diisi dan Amount harus berupa angka nol atau lebih.');
@@ -1119,13 +1188,17 @@ export const FDAView: React.FC<FDAViewProps> = ({
       vatApplied: resultAmountDraft.vatApplied,
       pph23Applied: sourceItem.pph23Applied ?? false,
     };
-    const updated = existing
-      ? actualList.map((actual) => actual.id === existing.id ? updatedItem : actual)
-      : [...actualList, updatedItem];
-    setActualList(updated);
-    db.updateJob(activeJob.jobId, { fdaItems: updated, currentStage: 'FDA' });
-    setEditingResultAmountId(null);
-    setResultAmountDraft({ description: '', tariff: '', amount: '', remarks: '', vatApplied: false });
+    const updateItems = (items: FdaItem[]) => {
+      if (!existing) return [...items, updatedItem];
+      return items.some((actual) => actual.id === existing.id)
+        ? items.map((actual) => actual.id === existing.id ? updatedItem : actual)
+        : null;
+    };
+    void persistFdaItems(updateItems, 'Actual Cost diperbarui.').then((saved) => {
+      if (!saved) return;
+      setEditingResultAmountId(null);
+      setResultAmountDraft({ description: '', tariff: '', amount: '', remarks: '', vatApplied: false });
+    });
   };
 
   const cancelEditResultAmount = () => {
@@ -1300,7 +1373,7 @@ export const FDAView: React.FC<FDAViewProps> = ({
       return `${imoRow}<div class="meta-row"><b>Cargo Quantity</b><span>:</span><span>${activeJob.inquiry?.cargoQuantity || 0} ${activeJob.inquiry?.quantityUnit || 'TON'}</span></div><div class="meta-row"><b>ETD</b><span>:</span><span>${etdDisplay}</span></div>`;
     }
   );
-  const fdaPrintSpacingStyles = `@page{size:A4 portrait;margin:10mm}body{font-size:12px!important}.brand-row{margin:0 0 8px!important}.brand-wrap{min-height:58px!important;gap:12px!important}.logo{width:78px!important;height:58px!important}.brand{font-size:20px!important}.tag{font-size:11px!important;margin-top:3px!important}.divider{margin:6px 0 9px!important}.title-block{margin:0 0 9px!important}.title-block h2,h2{padding:5px!important;font-size:14px!important}.meta{gap:2px 28px!important;margin-bottom:9px!important}.meta-col{gap:2px!important}.meta-row{line-height:1.25!important}th,td{padding:4px 5px!important;font-size:12px!important}`;
+  const fdaPrintSpacingStyles = `@page{size:A4 portrait;margin:10mm}body{font-size:11px!important}.brand-row{margin:0 0 8px!important}.brand-wrap{min-height:58px!important;gap:12px!important}.logo{width:78px!important;height:58px!important}.brand{font-size:20px!important}.tag{font-size:11px!important;margin-top:3px!important}.divider{margin:6px 0 9px!important}.title-block{margin:0 0 9px!important}.title-block h2,h2{padding:5px!important;font-size:12px!important}.meta{gap:2px 28px!important;margin-bottom:9px!important}.meta-col{gap:2px!important}.meta-row{font-size:9px!important;line-height:1.25!important}th,td{padding:4px 5px!important;font-size:9px!important}`;
   const centerFDAExportColumns = (html: string) => addA4PageFrame(addCargoQuantityAfterIMO(
     normalizeFDAExportLayout(html
       .replace(/<div class="meta-row"><b>Estimated Day<\/b><span>:\<\/span><span>.*?<\/span><\/div>/, '')
@@ -1308,10 +1381,17 @@ export const FDAView: React.FC<FDAViewProps> = ({
   )).replace('</head>', `<style>
     @media print {
       html, body, body * { font-family: Helvetica, Arial, sans-serif !important; }
-      body, .meta, .meta-row, .meta-row b, .section td, table th, table td { font-size: 11px !important; }
+      body { font-size: 11px !important; }
+      .meta, .meta-row, .meta-row b, .section td, table th, table td { font-size: 9px !important; }
+      table th, table td { white-space: nowrap !important; }
+      table th:nth-child(1), table td:nth-child(1) { width: 5% !important; }
+      table th:nth-child(2), table td:nth-child(2) { width: 40% !important; }
+      table th:nth-child(3), table td:nth-child(3) { width: 20% !important; }
+      table th:nth-child(4), table td:nth-child(4) { width: 17% !important; }
+      table th:nth-child(5), table td:nth-child(5) { width: 18% !important; }
       .brand-name { font-size: 20px !important; }
       .tagline { font-size: 11px !important; }
-      h2, .title-block h2 { font-size: 14px !important; }
+      h2, .title-block h2 { font-size: 12px !important; }
       .payment-footer {
         display: grid !important;
         grid-template-columns: minmax(0, 52%) minmax(0, 1fr) !important;
@@ -1367,7 +1447,7 @@ export const FDAView: React.FC<FDAViewProps> = ({
   };
 
   const openFDAWindow = (print = false, getHtml = false): string | undefined => {
-    const onePageHtml = pushFinanceSignatureDown(addFDAReceiptSummary(buildFDAHtmlSalesTemplate(false).replace('</style>', '@page{size:A4;margin:14mm}body{font-size:9px}.brand-row{margin:0 0 2px}.brand-wrap{min-height:48px;gap:10px}.logo{width:70px;height:52px}.brand{font-size:17px}.tag{font-size:10px;margin-top:2px}h2{font-size:10px;padding:4px;margin:2px 0 4px}.meta{gap:1px 20px;margin-bottom:3px}.meta-col{gap:1px}.meta-row{line-height:1.15}.meta-row .label{font-size:9px}table{page-break-inside:avoid;table-layout:fixed}table th:first-child,table td:first-child{width:5%;text-align:center!important}table th:nth-child(2),table td:nth-child(2){width:42%;text-align:center!important}table th:nth-child(3),table td:nth-child(3){width:8%;text-align:center!important}table th:nth-child(4),table td:nth-child(4){width:17%;text-align:center!important;white-space:nowrap}table th:nth-child(5),table td:nth-child(5){width:28%;text-align:center!important}tr{page-break-inside:avoid}th,td{padding:3px 4px;font-size:8px}.subtotal td:first-child,.grand td:first-child{font-weight:700;text-align:center!important}.subtotal td.amount,.grand td.amount,.subtotal td:nth-child(2),.grand td:nth-child(2){font-variant-numeric:tabular-nums;text-align:center!important;white-space:nowrap;padding-left:0!important;padding-right:4px!important}.section td{padding-left:0!important}.bank{display:inline-block;width:42%;margin-top:24px;border:1px solid #777;padding:8px;text-align:left;font-size:9px;line-height:1.35;vertical-align:top}.signature{display:inline-block;width:42%;margin:24px 0 0 12%;text-align:center;vertical-align:top;font-size:9px}.signature-main{display:block}.signature-role{display:block;margin-top:22px;padding-top:4px}.office-footer{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:700px;text-align:center;font-size:8px;line-height:1.2;font-weight:600;color:#111;z-index:3}.office-footer span{color:#e11d48;text-decoration:underline}</style>')));
+    const onePageHtml = pushFinanceSignatureDown(addFDAReceiptSummary(buildFDAHtmlSalesTemplate(false).replace('</style>', '@page{size:A4;margin:14mm}body{font-size:9px}.brand-row{margin:0 0 2px}.brand-wrap{min-height:48px;gap:10px}.logo{width:70px;height:52px}.brand{font-size:17px}.tag{font-size:10px;margin-top:2px}h2{font-size:10px;padding:4px;margin:2px 0 4px}.meta{gap:1px 20px;margin-bottom:3px}.meta-col{gap:1px}.meta-row{line-height:1.15}.meta-row .label{font-size:9px}table{page-break-inside:avoid;table-layout:fixed}table th:first-child,table td:first-child{width:5%;text-align:center!important}table th:nth-child(2),table td:nth-child(2){width:42%;text-align:center!important}table th:nth-child(3),table td:nth-child(3){width:8%;text-align:center!important}table th:nth-child(4),table td:nth-child(4){width:17%;text-align:center!important;white-space:nowrap}table th:nth-child(5),table td:nth-child(5){width:28%;text-align:center!important}tr{page-break-inside:avoid}th,td{padding:3px 4px;font-size:9px}.subtotal td:first-child,.grand td:first-child{font-weight:700;text-align:center!important}.subtotal td.amount,.grand td.amount,.subtotal td:nth-child(2),.grand td:nth-child(2){font-variant-numeric:tabular-nums;text-align:center!important;white-space:nowrap;padding-left:0!important;padding-right:4px!important}.section td{padding-left:0!important}.bank{display:inline-block;width:42%;margin-top:24px;border:1px solid #777;padding:8px;text-align:left;font-size:9px;line-height:1.35;vertical-align:top}.signature{display:inline-block;width:42%;margin:24px 0 0 12%;text-align:center;vertical-align:top;font-size:9px}.signature-main{display:block}.signature-role{display:block;margin-top:22px;padding-top:4px}.office-footer{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:700px;text-align:center;font-size:8px;line-height:1.2;font-weight:600;color:#111;z-index:3}.office-footer span{color:#e11d48;text-decoration:underline}</style>')));
     if (getHtml) return centerFDAExportColumns(onePageHtml);
     if (print) {
       printFDAHtml(centerFDAExportColumns(onePageHtml));
@@ -1383,7 +1463,7 @@ export const FDAView: React.FC<FDAViewProps> = ({
     windowRef.document.close();
   };
   const printFDA = () => {
-    const onePageHtml = pushFinanceSignatureDown(addFDAReceiptSummary(buildFDAHtmlSalesTemplate(true).replace('</style>', '@page{size:A4;margin:14mm}body{font-size:9px}.brand-row{margin:0 0 2px}.brand-wrap{min-height:48px;gap:10px}.logo{width:70px;height:52px}.brand{font-size:17px}.tag{font-size:10px;margin-top:2px}h2{font-size:10px;padding:4px;margin:2px 0 4px}.meta{gap:1px 20px;margin-bottom:3px}.meta-col{gap:1px}.meta-row{line-height:1.15}.meta-row .label{font-size:9px}table{page-break-inside:avoid;table-layout:fixed}table th:first-child,table td:first-child{width:5%;text-align:center!important}table th:nth-child(2),table td:nth-child(2){width:42%;text-align:center!important}table th:nth-child(3),table td:nth-child(3){width:8%;text-align:center!important}table th:nth-child(4),table td:nth-child(4){width:17%;text-align:center!important;white-space:nowrap}table th:nth-child(5),table td:nth-child(5){width:28%;text-align:center!important}tr{page-break-inside:avoid}th,td{padding:3px 4px;font-size:8px}.subtotal td:first-child,.grand td:first-child{font-weight:700;text-align:center!important}.subtotal td.amount,.grand td.amount,.subtotal td:nth-child(2),.grand td:nth-child(2){font-variant-numeric:tabular-nums;text-align:center!important;white-space:nowrap;padding-left:0!important;padding-right:4px!important}.section td{padding-left:0!important}.bank{display:inline-block;width:42%;margin-top:24px;border:1px solid #777;padding:8px;text-align:left;font-size:9px;line-height:1.35;vertical-align:top}.signature{display:inline-block;width:42%;margin:24px 0 0 12%;text-align:center;vertical-align:top;font-size:9px}.signature-main{display:block}.signature-role{display:block;margin-top:22px;padding-top:4px}.office-footer{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:700px;text-align:center;font-size:8px;line-height:1.2;font-weight:600;color:#111;z-index:3}.office-footer span{color:#e11d48;text-decoration:underline}</style>')));
+    const onePageHtml = pushFinanceSignatureDown(addFDAReceiptSummary(buildFDAHtmlSalesTemplate(true).replace('</style>', '@page{size:A4;margin:14mm}body{font-size:9px}.brand-row{margin:0 0 2px}.brand-wrap{min-height:48px;gap:10px}.logo{width:70px;height:52px}.brand{font-size:17px}.tag{font-size:10px;margin-top:2px}h2{font-size:10px;padding:4px;margin:2px 0 4px}.meta{gap:1px 20px;margin-bottom:3px}.meta-col{gap:1px}.meta-row{line-height:1.15}.meta-row .label{font-size:9px}table{page-break-inside:avoid;table-layout:fixed}table th:first-child,table td:first-child{width:5%;text-align:center!important}table th:nth-child(2),table td:nth-child(2){width:42%;text-align:center!important}table th:nth-child(3),table td:nth-child(3){width:8%;text-align:center!important}table th:nth-child(4),table td:nth-child(4){width:17%;text-align:center!important;white-space:nowrap}table th:nth-child(5),table td:nth-child(5){width:28%;text-align:center!important}tr{page-break-inside:avoid}th,td{padding:3px 4px;font-size:9px}.subtotal td:first-child,.grand td:first-child{font-weight:700;text-align:center!important}.subtotal td.amount,.grand td.amount,.subtotal td:nth-child(2),.grand td:nth-child(2){font-variant-numeric:tabular-nums;text-align:center!important;white-space:nowrap;padding-left:0!important;padding-right:4px!important}.section td{padding-left:0!important}.bank{display:inline-block;width:42%;margin-top:24px;border:1px solid #777;padding:8px;text-align:left;font-size:9px;line-height:1.35;vertical-align:top}.signature{display:inline-block;width:42%;margin:24px 0 0 12%;text-align:center;vertical-align:top;font-size:9px}.signature-main{display:block}.signature-role{display:block;margin-top:22px;padding-top:4px}.office-footer{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:700px;text-align:center;font-size:8px;line-height:1.2;font-weight:600;color:#111;z-index:3}.office-footer span{color:#e11d48;text-decoration:underline}</style>')));
     printFDAHtml(centerFDAExportColumns(onePageHtml));
   };
 
@@ -1538,6 +1618,12 @@ export const FDAView: React.FC<FDAViewProps> = ({
 
   return (
     <div className="space-y-6 fda-form-root" aria-readonly={isFDAReadOnly}>
+      {fdaItemSaveError && (
+        <div role="alert" className="p-3 bg-red-500/15 border border-red-500/40 rounded-xl text-red-200 text-sm flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{fdaItemSaveError}</span>
+        </div>
+      )}
       {msg && (
         <div role="status" className="p-3 bg-cyan-500/20 border border-cyan-500/40 rounded-xl text-cyan-300 text-xs flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4" />
@@ -1622,7 +1708,7 @@ export const FDAView: React.FC<FDAViewProps> = ({
                 <div className="text-xs font-mono font-bold text-cyan-400 uppercase">FDA / JOB ID</div>
                 <h2 className="text-xl font-black text-white mt-1">Job Vessel Siap Diproses FDA</h2>
               </div>
-              <span className="px-3 py-1 rounded-lg bg-cyan-500/10 text-cyan-300 text-xs font-bold">{filteredJobList.filter(j => j.managerApproval?.status === 'APPROVED').length} Vessel Call</span>
+              <span className="px-3 py-1 rounded-lg bg-cyan-500/10 text-cyan-300 text-xs font-bold">{filteredJobList.filter(isFDAQueueEligible).length} Vessel Call</span>
             </div>
 
             <div className="mb-4 overflow-hidden rounded-2xl border border-slate-700 bg-slate-950/70">
@@ -1663,7 +1749,7 @@ export const FDAView: React.FC<FDAViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800">
-                  {filteredJobList.filter(j => j.managerApproval?.status === 'APPROVED').map((j, index) => (
+                  {filteredJobList.filter(isFDAQueueEligible).map((j, index) => (
                     <tr key={j.jobId} className="hover:bg-slate-800/40 align-middle">
                       <td className="p-3 text-slate-300">{index + 1}</td>
                       <td className="p-3 text-center">
@@ -1690,7 +1776,7 @@ export const FDAView: React.FC<FDAViewProps> = ({
                       </td>
                     </tr>
                   ))}
-                  {filteredJobList.filter(j => j.managerApproval?.status === 'APPROVED').length === 0 && (
+                  {filteredJobList.filter(isFDAQueueEligible).length === 0 && (
                     <tr>
                       <td colSpan={7} className="p-8 text-center text-slate-500">Tidak ada Job yang cocok dengan filter saat ini.</td>
                     </tr>
@@ -1882,70 +1968,76 @@ export const FDAView: React.FC<FDAViewProps> = ({
 
       {subTab === 'FDA_AMOUNT' && (
         <div className="space-y-6">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="fda-page-header flex flex-col justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 shadow-xl sm:flex-row sm:items-center">
             <div>
-              <div className="flex items-center gap-2 text-emerald-400 text-xs font-mono font-bold uppercase">
-                <FileSpreadsheet className="w-4 h-4" />
-                <span>Operator / FDA</span>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-emerald-400">
+                <FileSpreadsheet className="h-4 w-4 shrink-0" />
+                <span className="shrink-0">Operator / FDA</span>
                 <span className="text-cyan-300">• JOB ID: {activeJob.jobId}</span>
               </div>
-              <h1 className="text-2xl font-black text-white mt-1">Create FDA</h1>
+              <h1 className="mt-1 text-2xl font-black text-white">Create FDA</h1>
               <p className="text-xs text-slate-400">Entry final port disbursement account untuk diteruskan ke Finance.</p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="account-toolbar-panel account-currency-switch flex items-center gap-2 rounded-xl border p-1.5">
-                <button
-                  type="button"
-                  disabled={isFDAReadOnly}
-                  onClick={() => handleViewCurrencyChange('IDR')}
-                  className={`account-currency-button h-12 px-5 rounded-lg text-base font-bold ${viewCurrency === 'IDR' ? 'bg-emerald-600 text-white' : 'text-slate-500'} disabled:cursor-not-allowed disabled:opacity-50`}
-                >
-                  IDR (Rp)
-                </button>
-                <button
-                  type="button"
-                  disabled={isFDAReadOnly}
-                  onClick={() => handleViewCurrencyChange('USD')}
-                  className={`account-currency-button h-12 px-5 rounded-lg text-base font-bold ${viewCurrency === 'USD' ? 'bg-emerald-600 text-white' : 'text-slate-500'} disabled:cursor-not-allowed disabled:opacity-50`}
-                >
-                  USD ($)
-                </button>
+            <div className="flex flex-col gap-2 sm:items-end">
+              <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                <div className="account-toolbar-panel account-currency-switch flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 p-1.5">
+                  <button
+                    type="button"
+                    disabled={isFDAReadOnly}
+                    onClick={() => handleViewCurrencyChange('IDR')}
+                    className={`account-currency-button h-10 rounded-lg px-4 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50 ${viewCurrency === 'IDR' ? 'bg-emerald-600 text-white' : 'text-slate-500'}`}
+                  >
+                    IDR (Rp)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isFDAReadOnly}
+                    onClick={() => handleViewCurrencyChange('USD')}
+                    className={`account-currency-button h-10 rounded-lg px-4 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50 ${viewCurrency === 'USD' ? 'bg-emerald-600 text-white' : 'text-slate-500'}`}
+                  >
+                    USD ($)
+                  </button>
+                </div>
+                <label className="account-toolbar-panel account-rate-control flex h-12 items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 text-sm text-slate-300">
+                  <span>Kurs USD<span className="ml-1 text-rose-500">*</span></span>
+                  <FormattedNumberInput
+                    min={1}
+                    maximumFractionDigits={4}
+                    value={exchangeRateInput}
+                    placeholder="Masukkan kurs"
+                    readOnly={isFDAReadOnly}
+                    onValueChange={handleExchangeRateChange}
+                    onBlur={() => handleExchangeRateChange(exchangeRateInput)}
+                    className="account-rate-input h-8 w-24 rounded-lg border border-slate-700 bg-slate-900 px-2 text-right text-sm text-white disabled:opacity-50"
+                  />
+                </label>
+                {isFDAApproved ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-100 px-3.5 py-2 text-xs font-bold text-blue-700">
+                    <CheckCircle2 className="h-4 w-4" />
+                    VIEW ONLY · APPROVED
+                  </span>
+                ) : isFDASubmitted ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-800">
+                    <CheckCircle2 className="h-4 w-4" />
+                    MENUNGGU APPROVAL MANAGER OPS
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!hasValidExchangeRate}
+                    title={!hasValidExchangeRate ? 'Masukkan Kurs USD terlebih dahulu.' : undefined}
+                    onClick={handleFinalizeFDA}
+                    className="account-submit-button flex h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Send className="h-5 w-5" />
+                    Kirim ke Manager untuk Approval
+                  </button>
+                )}
               </div>
-              <label className="account-toolbar-panel account-rate-control flex h-16 items-center gap-2 rounded-xl border px-5 text-base">
-                <span>Kurs USD<span className="ml-1 text-rose-500">*</span></span>
-                <FormattedNumberInput
-                  min={1}
-                  maximumFractionDigits={4}
-                  value={exchangeRateInput}
-                  placeholder="Masukkan kurs"
-                  readOnly={isFDAReadOnly}
-                  onValueChange={handleExchangeRateChange}
-                  onBlur={() => handleExchangeRateChange(exchangeRateInput)}
-                  className="account-rate-input h-9 w-28 rounded-lg border px-3 text-right text-base"
-                />
-              </label>
-              {!hasValidExchangeRate && !isFDAReadOnly && <span role="status" className="basis-full text-right text-xs font-semibold text-rose-500">Kurs USD wajib diisi sebelum mengirim FDA. Kurs EPDA yang sudah dicatat dapat digunakan sebagai acuan dan disesuaikan.</span>}
-              {isFDAApproved ? (
-                <span className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-100 px-3.5 py-2 text-xs font-bold text-blue-700">
-                  <CheckCircle2 className="h-4 w-4" />
-                  VIEW ONLY · APPROVED
+              {!hasValidExchangeRate && !isFDAReadOnly && (
+                <span role="status" className="w-full text-right text-[10px] font-semibold text-rose-500">
+                  Kurs USD wajib diisi sebelum mengirim FDA. Kurs EPDA yang sudah dicatat dapat digunakan sebagai acuan dan disesuaikan.
                 </span>
-              ) : isFDASubmitted ? (
-                <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-800">
-                  <CheckCircle2 className="h-4 w-4" />
-                  MENUNGGU APPROVAL MANAGER OPS
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  disabled={!hasValidExchangeRate}
-                  title={!hasValidExchangeRate ? 'Masukkan Kurs USD terlebih dahulu.' : undefined}
-                  onClick={handleFinalizeFDA}
-                  className="account-submit-button h-[54px] px-6 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-base font-bold flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <Send className="w-6 h-6" />
-                  Kirim ke Manager untuk Approval
-                </button>
               )}
             </div>
           </div>
@@ -2138,7 +2230,7 @@ export const FDAView: React.FC<FDAViewProps> = ({
                                     </div>
                                   : <span>{it.remarks}</span>}
                                 <div className="flex items-center gap-1">
-                                  {!isFDAReadOnly && activeJob.managerApproval?.status === 'APPROVED' && editingResultAmountId !== it.id && <button type="button" onClick={() => startEditResultAmount(it)} className="rounded-md p-1.5 text-cyan-300 hover:bg-cyan-500/20" title="Edit item" aria-label={`Edit ${it.description}`}><Pencil className="h-3.5 w-3.5" /></button>}
+                                  {!isFDAReadOnly && editingResultAmountId !== it.id && <button type="button" onClick={() => { if (it.sourceItemId) startEditResultAmount(it); else if (it.actualItem) openEditActual(it.actualItem); }} className="rounded-md p-1.5 text-cyan-300 hover:bg-cyan-500/20" title="Edit item" aria-label={`Edit ${it.description}`}><Pencil className="h-3.5 w-3.5" /></button>}
                                   {!isFDAReadOnly && <button type="button" onClick={() => deleteActualCost(it.id)} className="rounded-md p-1.5 text-rose-300 hover:bg-rose-500/20 hover:text-rose-200" title="Hapus item FDA" aria-label={`Hapus ${it.description}`}><Trash2 className="h-3.5 w-3.5" /></button>}
                                 </div>
                               </div>

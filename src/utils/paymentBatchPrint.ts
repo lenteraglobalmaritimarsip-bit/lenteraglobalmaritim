@@ -3,7 +3,7 @@ import { formatDateDisplay } from './date';
 import { getPublicLogoUrl } from './logo';
 import { isAndroidApp } from '../lib/androidNative';
 import { printHtmlDocument } from './printHtmlInFrame';
-import { getPaymentVoucherPphLabel, getPaymentVoucherVatLabel, getPaymentVoucherVatRate } from './paymentVoucherTax';
+import { getPaymentVoucherPphLabel, getPaymentVoucherPphRate, getPaymentVoucherVatLabel, getPaymentVoucherVatRate } from './paymentVoucherTax';
 
 const escapeHtml = (value: unknown) => String(value ?? '')
   .replace(/&/g, '&amp;')
@@ -16,7 +16,7 @@ const money = (amount: number, currency: PaymentBatch['currency']) => new Intl.N
   style: 'currency',
   currency,
   maximumFractionDigits: currency === 'IDR' ? 0 : 2,
-}).format(amount || 0);
+}).format(currency === 'IDR' ? Math.ceil(amount || 0) : (amount || 0));
 
 export const getLatestApprovedPaymentBatchPrintCorrection = (batch: PaymentBatch) =>
   (batch.correctionRequests || [])
@@ -54,7 +54,7 @@ export const printPaymentBatchReceipt = (batch: PaymentBatch, paymentVouchers: P
     const isVessel = voucher.jobInfo === 'JOB_VESSEL';
     return voucher.items.map((item) => {
       itemNumber += 1;
-      const pphRate = item.pphRate ?? (item.pph23Applied ? 0.02 : 0);
+      const pphRate = getPaymentVoucherPphRate(item);
       const vatRate = getPaymentVoucherVatRate(item);
       const documentNumber = item.documentType && item.documentNumber
         ? `${item.documentType}: ${item.documentNumber}`
@@ -68,7 +68,7 @@ export const printPaymentBatchReceipt = (batch: PaymentBatch, paymentVouchers: P
         <td class="amount">${money(item.amount, batch.currency)}</td>
         <td class="amount">${escapeHtml(getPaymentVoucherVatLabel(vatRate))}<br />${money(item.vatAmount, batch.currency)}</td>
         <td class="amount">${money(item.total, batch.currency)}</td>
-        <td class="amount">${pphRate ? `${escapeHtml(getPaymentVoucherPphLabel(pphRate))}<br />` : ''}${money(item.pph23Amount, batch.currency)}</td>
+        <td class="amount">${pphRate || item.pphManual ? `${escapeHtml(getPaymentVoucherPphLabel(pphRate, item.pphManual))}<br />` : ''}${money(item.pph23Amount, batch.currency)}</td>
         <td class="amount strong">${money(item.paidAmount, batch.currency)}</td>
       </tr>`;
     });

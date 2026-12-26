@@ -538,12 +538,14 @@ export const QuotesEPDAView: React.FC<QuotesEPDAViewProps> = ({ job, vessels, us
     });
   };
 
-  const persist = (): boolean => {
-    if (isReviewOnly || isEPDALockedInDatabase()) return false;
+  const persist = async (): Promise<{ saved: boolean; error?: string }> => {
+    if (isReviewOnly || isEPDALockedInDatabase()) {
+      return { saved: false, error: 'EPDA sudah dikunci atau sedang menunggu approval.' };
+    }
     const currentJob = db.getJob(job.jobId);
-    if (!currentJob) return false;
+    if (!currentJob) return { saved: false, error: 'Job/Vessel Call tidak ditemukan.' };
     const currencyItems = items.map((item) => ({ ...item, currency: viewCurrency }));
-    db.updateJob(job.jobId, {
+    return db.updateJobAndPersist(job.jobId, {
       quotation: {
         ...currentJob.quotation,
         epda: {
@@ -560,8 +562,7 @@ export const QuotesEPDAView: React.FC<QuotesEPDAViewProps> = ({ job, vessels, us
         },
       },
       currentStage: 'QUOTATION',
-    });
-    return true;
+    }, `Submitted EPDA quotation for ${job.jobId}`);
   };
 
   const setEPDAPph23Applied = (checked: boolean) => {
@@ -817,12 +818,17 @@ export const QuotesEPDAView: React.FC<QuotesEPDAViewProps> = ({ job, vessels, us
     setManualItemReference(null);
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (viewCurrency === 'USD' && !hasValidExchangeRate) {
       window.alert('Masukkan Kurs USD sebelum mengirim EPDA dalam USD.');
       return;
     }
-    if (!persist()) return;
+    setAutoLoadError('');
+    const result = await persist();
+    if (!result.saved) {
+      setAutoLoadError(result.error || 'EPDA gagal dikirim ke database.');
+      return;
+    }
     onDataSaved?.();
     setIsSaved(true);
     setTimeout(() => setIsSaved(false), 3500);
@@ -947,7 +953,7 @@ export const QuotesEPDAView: React.FC<QuotesEPDAViewProps> = ({ job, vessels, us
     .replace(/<thead><tr>[\s\S]*?<\/tr><\/thead>/g, `<thead><tr><th>NO.</th><th>DESCRIPTION</th><th>TARIFF</th><th>AMOUNT ${viewCurrency}</th><th>REMARKS</th></tr></thead>`)
     .replaceAll('<table>', '<table style="width:100%;table-layout:fixed">')
     .replaceAll('<tr class="grand"><td colspan="2"', '<tr class="grand"><td colspan="3"')
-    .replaceAll('</style>', 'table{table-layout:fixed!important}table th,table td{box-sizing:border-box!important}table th:nth-child(1),table td:nth-child(1){width:5%!important;text-align:center!important}table th:nth-child(2),table td:nth-child(2){width:20%!important;text-align:center!important}table th:nth-child(3),table td:nth-child(3){width:35%!important;text-align:center!important;white-space:nowrap}table th:nth-child(4),table td:nth-child(4){width:12%!important;text-align:center!important;white-space:nowrap}table th:nth-child(5),table td:nth-child(5){width:28%!important;text-align:center!important}table th{text-align:center!important}table td:nth-child(1){text-align:center!important}table td:nth-child(2),table td:nth-child(3),table td:nth-child(4),table td:nth-child(5){text-align:center!important}table tr[style*="background:#214f84"] td:first-child{padding-left:1em!important;text-align:left!important}table tr.subtotal td:first-child,table tr.grand td:first-child{font-weight:700;text-align:center!important}table tr.subtotal td.amount,table tr.grand td.amount,table tr.subtotal td:nth-child(2),table tr.grand td:nth-child(2){font-variant-numeric:tabular-nums;text-align:center!important;white-space:nowrap;padding-left:0!important;padding-right:4px!important}.sign{display:none!important}</style>')
+    .replaceAll('</style>', 'table{table-layout:fixed!important}table th,table td{box-sizing:border-box!important;white-space:nowrap!important}table th:nth-child(1),table td:nth-child(1){width:5%!important;text-align:center!important}table th:nth-child(2),table td:nth-child(2){width:40%!important;text-align:center!important}table th:nth-child(3),table td:nth-child(3){width:22%!important;text-align:center!important;white-space:nowrap}table th:nth-child(4),table td:nth-child(4){width:12%!important;text-align:center!important;white-space:nowrap}table th:nth-child(5),table td:nth-child(5){width:21%!important;text-align:center!important}table th{text-align:center!important}table td:nth-child(1){text-align:center!important}table td:nth-child(2),table td:nth-child(3),table td:nth-child(4),table td:nth-child(5){text-align:center!important}table tr[style*="background:#214f84"] td:first-child{padding-left:1em!important;text-align:left!important}table tr.subtotal td:first-child,table tr.grand td:first-child{font-weight:700;text-align:center!important}table tr.subtotal td.amount,table tr.grand td.amount,table tr.subtotal td:nth-child(2),table tr.grand td:nth-child(2){font-variant-numeric:tabular-nums;text-align:center!important;white-space:nowrap;padding-left:0!important;padding-right:4px!important}.sign{display:none!important}</style>')
     .replace(/<div class="sign">[\s\S]*?<\/div>/, '');
 
   const formatExportTable = (html: string) => formatExportTableBase(html).replace('</style>', 'body table tr.item-row td:nth-child(1){text-align:center!important}body table tr.item-row td:nth-child(2),body table tr.item-row td:nth-child(5){text-align:left!important}body table tr.item-row td:nth-child(3){text-align:center!important}body table tr.item-row td:nth-child(4){text-align:right!important}body table tr[style*="background:"] td[colspan="5"]{text-align:left!important}body table tr.subtotal td:first-child,body table tr.grand td:first-child{font-weight:700;text-align:right!important}body table tr.global-vat td:first-child,body table tr.net-total td:first-child{font-weight:700;text-align:center!important}body table tr.subtotal td.amount,body table tr.grand td.amount,body table tr.grand td:nth-child(2),body table tr.global-vat td.amount,body table tr.net-total td.amount{font-variant-numeric:tabular-nums;text-align:right!important;white-space:nowrap;padding-left:0!important;padding-right:4px!important}</style>');
@@ -998,30 +1004,29 @@ export const QuotesEPDAView: React.FC<QuotesEPDAViewProps> = ({ job, vessels, us
         .bank { position: static !important; top: auto !important; width: 52% !important; margin-top: 2mm !important; padding: 5px !important; font-size: 12px !important; line-height: 1.1 !important; }
         .office-footer { font-size: 9px !important; line-height: 1.1 !important; }
         body { font-size: 11px !important; }
-        h2 { font-size: 14px !important; }
-        .meta-row, .meta-row .label { font-size: 11px !important; }
-        th, td { padding: 2px 3px !important; font-size: 11px !important; line-height: 1.15 !important; }
-        .category-row td { font-size: 11px !important; }
-        .bank { font-size: 12px !important; }
-        .office-footer { font-size: 11px !important; line-height: 1.1 !important; }
+        h2 { font-size: 12px !important; }
+        .meta, .meta-row, .meta-row .label { font-size: 9px !important; }
+        th, td { padding: 2px 3px !important; font-size: 9px !important; line-height: 1.15 !important; }
+        .category-row td { font-size: 9px !important; }
+        .bank { font-size: 13px !important; }
+        .office-footer { font-size: 9px !important; line-height: 1.1 !important; }
       }
       table th:nth-child(2), table td:nth-child(2) {
-        width: 32% !important;
+        width: 40% !important;
         text-align: left !important;
-        white-space: normal !important;
-        overflow-wrap: anywhere;
+        white-space: nowrap !important;
       }
       table th:nth-child(3), table td:nth-child(3) {
-        width: 28% !important;
+        width: 20% !important;
       }
       table th:nth-child(4), table td:nth-child(4) {
         width: 17% !important;
       }
       table td:nth-child(5) {
         width: 18% !important;
-        white-space: normal !important;
-        overflow-wrap: anywhere;
+        white-space: nowrap !important;
       }
+      table th, table td { white-space: nowrap !important; }
       table tr.item-row td:nth-child(3) { white-space: nowrap !important; }
       table tr.total td:first-child,
       table tr.vat td:first-child,
@@ -1031,8 +1036,8 @@ export const QuotesEPDAView: React.FC<QuotesEPDAViewProps> = ({ job, vessels, us
       table tr.pph23 td.amount { text-align: right !important; }
       @media screen, print {
         table th:nth-child(1), table td:nth-child(1) { width: 5% !important; }
-        table th:nth-child(2), table td:nth-child(2) { width: 32% !important; }
-        table th:nth-child(3), table td:nth-child(3) { width: 28% !important; }
+        table th:nth-child(2), table td:nth-child(2) { width: 40% !important; }
+        table th:nth-child(3), table td:nth-child(3) { width: 20% !important; }
         table th:nth-child(4), table td:nth-child(4) { width: 17% !important; }
         table th:nth-child(5), table td:nth-child(5) { width: 18% !important; }
         table tr.item-row td:nth-child(3) { white-space: nowrap !important; }
@@ -1055,12 +1060,12 @@ export const QuotesEPDAView: React.FC<QuotesEPDAViewProps> = ({ job, vessels, us
         .meta-row > span:last-child { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
         .brand-row { margin-top: 0 !important; }
         body { font-size: 11px !important; }
-        h2 { font-size: 14px !important; }
-        .meta-row, .meta-row .label { font-size: 11px !important; }
-        th, td { padding: 2px 3px !important; font-size: 11px !important; line-height: 1.15 !important; }
-        .category-row td { font-size: 11px !important; }
-        .bank { font-size: 12px !important; }
-        .office-footer { font-size: 11px !important; line-height: 1.1 !important; }
+        h2 { font-size: 12px !important; }
+        .meta, .meta-row, .meta-row .label { font-size: 9px !important; }
+        th, td { padding: 2px 3px !important; font-size: 9px !important; line-height: 1.15 !important; }
+        .category-row td { font-size: 9px !important; }
+        .bank { font-size: 13px !important; }
+        .office-footer { font-size: 9px !important; line-height: 1.1 !important; }
         table { width: 100% !important; max-width: 100% !important; table-layout: fixed !important; page-break-inside: auto !important; break-inside: auto !important; overflow: visible !important; }
         thead { display: table-header-group; }
         tfoot { display: table-row-group !important; }
@@ -1070,10 +1075,11 @@ export const QuotesEPDAView: React.FC<QuotesEPDAViewProps> = ({ job, vessels, us
         .bank { position: static !important; top: auto !important; width: 52% !important; margin-top: 4px !important; padding: 5px !important; font-size: 12px !important; line-height: 1.1 !important; }
         .bank, .signature { page-break-inside: avoid; break-inside: avoid; }
         html, body, body * { font-family: Helvetica, Arial, sans-serif !important; }
-        body, .meta, .meta-row, .meta-row .label, table th, table td { font-size: 11px !important; }
+        body { font-size: 11px !important; }
+        .meta, .meta-row, .meta-row .label, table th, table td { font-size: 9px !important; }
         .brand { font-size: 20px !important; }
         .tag { font-size: 11px !important; }
-        h2 { font-size: 14px !important; }
+        h2 { font-size: 12px !important; }
         .bank, .sign { font-size: 13px !important; }
         .signature { font-size: 13px !important; }
         .footer, .office-footer { font-size: 9px !important; }

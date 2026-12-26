@@ -161,8 +161,10 @@ function loadAppState(): array
     ], tableRows('users'));
     $customers = array_map(static fn (array $row): array => [
         'id' => $row['id'], 'code' => $row['code'], 'companyName' => $row['company_name'],
-        'country' => $row['country'], 'type' => $row['customer_type'], 'contactPerson' => $row['contact_person'],
-        'email' => $row['email'], 'phone' => $row['phone'], 'address' => $row['address'],
+        'country' => (string) ($row['country'] ?? ''), 'type' => $row['customer_type'],
+        'contactPerson' => (string) ($row['contact_person'] ?? ''),
+        'email' => (string) ($row['email'] ?? ''), 'phone' => (string) ($row['phone'] ?? ''),
+        'address' => (string) ($row['address'] ?? ''),
         'creditTermDays' => (int) $row['credit_term_days'],
     ], tableRows('customers'));
     $vessels = array_map(static fn (array $row): array => [
@@ -258,6 +260,7 @@ function loadAppState(): array
             'paidAt' => appDateTime($row['paid_at']) ?? '',
             'paidBy' => $row['paid_by'],
             'accountingSignerName' => $row['accounting_signer_name'],
+            'accountingSignerUserId' => $row['accounting_signer_user_id'] ?? '',
             'bankTransferReference' => $row['bank_transfer_reference'] ?? '',
             'paymentProofName' => $row['payment_proof_name'] ?? '',
             'paymentProofDataUrl' => $row['payment_proof_data_url'] ?? '',
@@ -284,6 +287,7 @@ function loadAppState(): array
             'vatRate' => (float) ($row['vat_rate'] ?? ($row['vat_applied'] ? 0.11 : 0)),
             'vatAmount' => (float) $row['vat_amount'], 'total' => (float) $row['total'], 'pph23Applied' => (bool) $row['pph23_applied'],
             'pphRate' => (float) ($row['pph_rate'] ?? 0),
+            'pphManual' => (bool) ($row['pph_manual'] ?? 0),
             'pph23Amount' => (float) $row['pph23_amount'], 'paidAmount' => (float) $row['paid_amount'],
         ];
     }
@@ -446,17 +450,24 @@ function loadAppState(): array
                 $appliedBankCharge = $currency === $bankChargeCurrency ? $bankCharge : 0.0;
                 $settlementAmount = $amount + $appliedBankCharge;
                 $receiptId = 'FIN-AR-' . $financeReceivable['id'] . '-' . $currency;
-                $alreadyRecorded = false;
-                foreach ($principalReceipts as $existingReceipt) {
+                $matchingReceiptIndex = null;
+                foreach ($principalReceipts as $receiptIndex => $existingReceipt) {
                     if (($existingReceipt['paymentType'] ?? '') === $paymentType
                         && ($existingReceipt['receivedDate'] ?? '') === (string) $financeReceivable['income_date']
                         && ($existingReceipt['currency'] ?? '') === $currency
                         && abs((float) ($existingReceipt['amount'] ?? 0) - $settlementAmount) < 0.005) {
-                        $alreadyRecorded = true;
+                        $matchingReceiptIndex = $receiptIndex;
                         break;
                     }
                 }
-                if ($settlementAmount <= 0 || $alreadyRecorded || isset($principalReceiptIds[$receiptId])) continue;
+                if ($settlementAmount <= 0 || isset($principalReceiptIds[$receiptId])) continue;
+                if ($matchingReceiptIndex !== null) {
+                    if (strpos((string) ($principalReceipts[$matchingReceiptIndex]['id'] ?? ''), 'FIN-AR-') !== 0) {
+                        $principalReceipts[$matchingReceiptIndex]['invoiceType'] = $financeReceivable['invoice_type'];
+                        $principalReceipts[$matchingReceiptIndex]['invoiceNo'] = $financeReceivable['invoice_no'];
+                    }
+                    continue;
+                }
                 $principalReceiptIds[$receiptId] = true;
                 $principalReceipts[] = [
                     'id' => $receiptId,
@@ -595,7 +606,7 @@ function uniqueRecordId(array &$used, string $id, string $scope): string
     return $id;
 }
 
-function replaceAppState(array $state): void
+function replaceAppState(array $state): string
 {
     $pdo = db();
     $inquiryColumns = tableColumns($pdo, 'inquiries');
@@ -688,7 +699,7 @@ function replaceAppState(array $state): void
         );
     }
     $paymentBatchColumns = tableColumns($pdo, 'payment_batches');
-    $requiredPaymentBatchColumns = ['id', 'batch_number', 'branch_name', 'branch_id', 'created_by_user_id', 'currency', 'vendor_partner_id', 'vendor_name', 'paid_to', 'bank_name', 'account_number', 'paid_from_bank_account_id', 'source_bank_name', 'source_account_name', 'source_account_number', 'payment_date', 'paid_at', 'paid_by', 'accounting_signer_name', 'bank_transfer_reference', 'payment_proof_name', 'payment_proof_data_url', 'total_amount', 'bank_charge', 'bank_charge_exchange_rate_usd_to_idr', 'allocations', 'correction_requests', 'created_at'];
+    $requiredPaymentBatchColumns = ['id', 'batch_number', 'branch_name', 'branch_id', 'created_by_user_id', 'currency', 'vendor_partner_id', 'vendor_name', 'paid_to', 'bank_name', 'account_number', 'paid_from_bank_account_id', 'source_bank_name', 'source_account_name', 'source_account_number', 'payment_date', 'paid_at', 'paid_by', 'accounting_signer_name', 'accounting_signer_user_id', 'bank_transfer_reference', 'payment_proof_name', 'payment_proof_data_url', 'total_amount', 'bank_charge', 'bank_charge_exchange_rate_usd_to_idr', 'allocations', 'correction_requests', 'created_at'];
     $missingPaymentBatchColumns = $paymentBatchColumns === null
         ? $requiredPaymentBatchColumns
         : array_values(array_diff($requiredPaymentBatchColumns, $paymentBatchColumns));
@@ -696,7 +707,7 @@ function replaceAppState(array $state): void
         throw new DatabaseSchemaException(
             'Database schema mismatch: payment_batches is missing required columns: '
             . implode(', ', $missingPaymentBatchColumns)
-            . '. Apply payment batch migrations, including 20261201_add_payment_batch_print_corrections.sql and 20261202_add_payment_batch_bank_charge_exchange_rate.sql, before saving Payment Batches.'
+            . '. Apply payment batch migrations, including 20261201_add_payment_batch_print_corrections.sql, 20261202_add_payment_batch_bank_charge_exchange_rate.sql, and 20261218_add_payment_batch_accounting_signer_user_id.sql, before saving Payment Batches.'
         );
     }
     $userColumns = tableColumns($pdo, 'users');
@@ -704,14 +715,14 @@ function replaceAppState(array $state): void
         throw new DatabaseSchemaException('Database schema mismatch: users is missing branch_id. Apply database/migrations/20261024_add_branch_master.sql.');
     }
     $paymentVoucherItemColumns = tableColumns($pdo, 'payment_voucher_items');
-    $requiredPaymentVoucherItemColumns = ['id', 'voucher_id', 'line_no', 'job_number', 'document_type', 'document_number', 'customer_name', 'item_service', 'category', 'tariff_type', 'price', 'quantity', 'unit', 'remarks', 'amount', 'vat_applied', 'vat_rate', 'vat_amount', 'total', 'pph23_applied', 'pph_rate', 'pph23_amount', 'paid_amount'];
+    $requiredPaymentVoucherItemColumns = ['id', 'voucher_id', 'line_no', 'job_number', 'document_type', 'document_number', 'customer_name', 'item_service', 'category', 'tariff_type', 'price', 'quantity', 'unit', 'remarks', 'amount', 'vat_applied', 'vat_rate', 'vat_amount', 'total', 'pph23_applied', 'pph_rate', 'pph_manual', 'pph23_amount', 'paid_amount'];
     $missingPaymentVoucherItemColumns = $paymentVoucherItemColumns === null
         ? $requiredPaymentVoucherItemColumns
         : array_values(array_diff($requiredPaymentVoucherItemColumns, $paymentVoucherItemColumns));
     if ($missingPaymentVoucherItemColumns) {
         throw new DatabaseSchemaException(
-            'Database schema mismatch: payment_voucher_items is missing required item, COA, or PPh-rate columns. '
-            . 'Apply the payment voucher item, Finance COA, 20261033_add_payment_voucher_pph_rate.sql, 20261035_add_payment_voucher_epda_fields.sql, 20261036_add_payment_voucher_tariff_type.sql, and 20261129_add_payment_voucher_vat_rate.sql migrations before saving payment requests.'
+            'Database schema mismatch: payment_voucher_items is missing required item, COA, or PPh columns. '
+            . 'Apply the payment voucher item, Finance COA, 20261033_add_payment_voucher_pph_rate.sql, 20261035_add_payment_voucher_epda_fields.sql, 20261036_add_payment_voucher_tariff_type.sql, 20261129_add_payment_voucher_vat_rate.sql, and 20261203_add_payment_voucher_manual_pph.sql migrations before saving payment requests.'
         );
     }
     $pdo->beginTransaction();
@@ -770,7 +781,18 @@ function replaceAppState(array $state): void
             $lockedAt = $reactivated ? null : ($existingUser['locked_at'] ?? null);
             upsertRow($pdo, 'users', ['id' => (string) $row['id'], 'name' => (string) ($row['name'] ?? ''), 'email' => (string) ($row['email'] ?? ''), 'username' => $row['username'] ?? null, 'password_hash' => $passwordHash, 'role' => $row['role'] ?? 'SALES', 'department' => (string) ($row['department'] ?? ''), 'branch_name' => $row['branch'] ?? null, 'branch_id' => $row['branchId'] ?? branchIdFromValue($row['branch'] ?? null), 'position' => $row['position'] ?? null, 'phone' => $row['phone'] ?? null, 'status' => $status, 'failed_login_attempts' => $failedLoginAttempts, 'locked_at' => $lockedAt]);
         }
-        foreach (($state['customers'] ?? []) as $row) upsertRow($pdo, 'customers', ['id' => $row['id'], 'code' => $row['code'], 'company_name' => $row['companyName'], 'country' => $row['country'], 'customer_type' => $row['type'], 'contact_person' => $row['contactPerson'], 'email' => $row['email'], 'phone' => $row['phone'], 'address' => $row['address'], 'credit_term_days' => $row['creditTermDays'] ?? 30]);
+        foreach (($state['customers'] ?? []) as $row) upsertRow($pdo, 'customers', [
+            'id' => $row['id'],
+            'code' => $row['code'],
+            'company_name' => $row['companyName'],
+            'country' => (string) ($row['country'] ?? ''),
+            'customer_type' => $row['type'],
+            'contact_person' => (string) ($row['contactPerson'] ?? ''),
+            'email' => (string) ($row['email'] ?? ''),
+            'phone' => (string) ($row['phone'] ?? ''),
+            'address' => (string) ($row['address'] ?? ''),
+            'credit_term_days' => $row['creditTermDays'] ?? 30,
+        ]);
         foreach (($state['vessels'] ?? []) as $row) upsertRow($pdo, 'vessels', ['id' => $row['id'], 'name' => $row['name'], 'imo_number' => $row['imoNumber'], 'flag' => $row['flag'], 'vessel_type' => $row['vesselType'], 'grt' => $row['grt'], 'nrt' => $row['nrt'], 'dwt' => $row['dwt'], 'loa' => $row['loa'], 'beam' => $row['beam'], 'year_built' => $row['yearBuilt'] ?: null]);
         foreach (($state['ports'] ?? []) as $row) upsertRow($pdo, 'ports', ['id' => $row['id'], 'code' => $row['code'], 'name' => $row['name'], 'country' => $row['country'], 'channel_depth_meters' => (int) round((float) ($row['channelDepthMeters'] ?? 0)), 'tide_restriction' => $row['tideRestriction'] ?? null, 'operating_hours' => $row['operatingHours'] ?? null]);
         $portNames = indexBy($state['ports'] ?? [], 'id');
@@ -866,7 +888,7 @@ function replaceAppState(array $state): void
                 'created_at' => sqlDate($voucher['createdAt'] ?? null) ?? date('Y-m-d H:i:s'),
             ]);
             foreach (($voucher['items'] ?? []) as $index => $item) {
-                insertRow($pdo, 'payment_voucher_items', ['id' => $item['id'], 'voucher_id' => $voucher['id'], 'line_no' => $index + 1, 'job_number' => $item['jobNumber'] ?? '', 'document_type' => $item['documentType'] ?? null, 'document_number' => $item['documentNumber'] ?? null, 'customer_name' => $item['customerName'] ?? '', 'item_service' => $item['itemService'] ?? '', 'category' => $item['category'] ?? '', 'tariff_type' => $item['tariffType'] ?? 'FIXED', 'price' => $item['price'] ?? $item['amount'] ?? 0, 'quantity' => $item['quantity'] ?? 1, 'unit' => $item['unit'] ?? null, 'remarks' => $item['remarks'] ?? null, 'coa_id' => !empty($item['coaId']) ? $item['coaId'] : null, 'amount' => $item['amount'] ?? 0, 'vat_applied' => !empty($item['vatApplied']) ? 1 : 0, 'vat_rate' => $item['vatRate'] ?? (!empty($item['vatApplied']) ? 0.11 : 0), 'vat_amount' => $item['vatAmount'] ?? 0, 'total' => $item['total'] ?? 0, 'pph23_applied' => !empty($item['pph23Applied']) ? 1 : 0, 'pph_rate' => $item['pphRate'] ?? 0, 'pph23_amount' => $item['pph23Amount'] ?? 0, 'paid_amount' => $item['paidAmount'] ?? 0]);
+                insertRow($pdo, 'payment_voucher_items', ['id' => $item['id'], 'voucher_id' => $voucher['id'], 'line_no' => $index + 1, 'job_number' => $item['jobNumber'] ?? '', 'document_type' => $item['documentType'] ?? null, 'document_number' => $item['documentNumber'] ?? null, 'customer_name' => $item['customerName'] ?? '', 'item_service' => $item['itemService'] ?? '', 'category' => $item['category'] ?? '', 'tariff_type' => $item['tariffType'] ?? 'FIXED', 'price' => $item['price'] ?? $item['amount'] ?? 0, 'quantity' => $item['quantity'] ?? 1, 'unit' => $item['unit'] ?? null, 'remarks' => $item['remarks'] ?? null, 'coa_id' => !empty($item['coaId']) ? $item['coaId'] : null, 'amount' => $item['amount'] ?? 0, 'vat_applied' => !empty($item['vatApplied']) ? 1 : 0, 'vat_rate' => $item['vatRate'] ?? (!empty($item['vatApplied']) ? 0.11 : 0), 'vat_amount' => $item['vatAmount'] ?? 0, 'total' => $item['total'] ?? 0, 'pph23_applied' => !empty($item['pph23Applied']) ? 1 : 0, 'pph_rate' => $item['pphRate'] ?? 0, 'pph_manual' => !empty($item['pphManual']) ? 1 : 0, 'pph23_amount' => $item['pph23Amount'] ?? 0, 'paid_amount' => $item['paidAmount'] ?? 0]);
             }
         }
         foreach (($state['paymentBatches'] ?? []) as $batch) {
@@ -890,6 +912,7 @@ function replaceAppState(array $state): void
                 'paid_at' => sqlDate($batch['paidAt'] ?? null) ?? date('Y-m-d H:i:s'),
                 'paid_by' => $batch['paidBy'],
                 'accounting_signer_name' => $batch['accountingSignerName'],
+                'accounting_signer_user_id' => !empty($batch['accountingSignerUserId']) ? $batch['accountingSignerUserId'] : null,
                 'bank_transfer_reference' => $batch['bankTransferReference'] ?? '',
                 'payment_proof_name' => $batch['paymentProofName'] ?? '',
                 'payment_proof_data_url' => $batch['paymentProofDataUrl'] ?? null,
@@ -968,7 +991,9 @@ function replaceAppState(array $state): void
                 if ($jobId !== '') $registerJobId->execute([$jobId]);
             }
         }
+        $revision = advanceApplicationStateRevision($pdo);
         $pdo->commit();
+        return $revision;
     } catch (Throwable $error) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         throw $error;

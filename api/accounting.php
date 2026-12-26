@@ -47,6 +47,7 @@ function accountingPayableDetails(array $items, array $payment, array $voucher, 
             'vatAmount' => (float) ($item['vat_amount'] ?? 0),
             'total' => (float) ($item['total'] ?? 0),
             'pphRate' => (float) ($item['pph_rate'] ?? 0),
+            'pphManual' => (bool) ($item['pph_manual'] ?? 0),
             'pph23Amount' => (float) ($item['pph23_amount'] ?? 0),
             'paidAmount' => (float) ($item['paid_amount'] ?? 0),
             'currency' => $currency,
@@ -102,7 +103,7 @@ function accountingSources(PDO $pdo): array
     }
     $paymentItemRows = $pdo->query(
         'SELECT voucher_id, line_no, job_number, document_type, document_number, customer_name, item_service, '
-        . 'amount, vat_amount, total, pph_rate, pph23_amount, paid_amount FROM payment_voucher_items ORDER BY voucher_id, line_no'
+        . 'amount, vat_amount, total, pph_rate, pph_manual, pph23_amount, paid_amount FROM payment_voucher_items ORDER BY voucher_id, line_no'
     )->fetchAll();
     $paymentItemsByVoucher = [];
     foreach ($paymentItemRows as $item) {

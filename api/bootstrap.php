@@ -14,6 +14,7 @@ if ($origin !== '' && hash_equals($config['allowed_origin'], $origin)) {
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, X-CSRF-Token');
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(204);
@@ -55,10 +56,39 @@ function db(): PDO
     return $connection;
 }
 
+function applicationStateRevision(PDO $pdo): string
+{
+    $revision = $pdo->query('SELECT revision FROM app_state_meta WHERE id = 1')->fetchColumn();
+    if ($revision === false) {
+        throw new RuntimeException('Application state revision row is missing. Apply the payment voucher write support migration.');
+    }
+    return (string) $revision;
+}
+
+function advanceApplicationStateRevision(PDO $pdo): string
+{
+    $updated = $pdo->exec('UPDATE app_state_meta SET revision = revision + 1 WHERE id = 1');
+    if ($updated !== 1) {
+        throw new RuntimeException('Application state revision could not be advanced. Apply the payment voucher write support migration.');
+    }
+    return applicationStateRevision($pdo);
+}
+
 function jsonResponse(array $payload, int $status = 200): never
 {
     http_response_code($status);
-    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($json === false) $json = '{"error":"Server response could not be encoded"}';
+    $acceptEncoding = (string) ($_SERVER['HTTP_ACCEPT_ENCODING'] ?? '');
+    if (strlen($json) >= 100000
+        && str_contains(strtolower($acceptEncoding), 'gzip')
+        && function_exists('gzencode')) {
+        header('Content-Encoding: gzip');
+        header('Vary: Accept-Encoding');
+        echo gzencode($json, 6);
+        exit;
+    }
+    echo $json;
     exit;
 }
 
@@ -85,15 +115,6 @@ function requireAuthenticatedUser(): array
         jsonResponse(['error' => 'Akun tidak aktif. Hubungi administrator.'], 401);
     }
     $_SESSION['user']['role'] = $account['role'];
-    if (in_array($account['role'], ['PEKERJA', 'PEKERJA_LGF'], true)) {
-        $employment = db()->prepare('SELECT employment_status FROM hr_employee_records WHERE user_id = :id LIMIT 1');
-        $employment->execute(['id' => $_SESSION['user']['id']]);
-        if ($employment->fetchColumn() === 'RESIGNED') {
-            $_SESSION = [];
-            session_destroy();
-            jsonResponse(['error' => 'Akun pekerja telah dinonaktifkan karena status kerja berakhir.'], 401);
-        }
-    }
     return $_SESSION['user'];
 }
 

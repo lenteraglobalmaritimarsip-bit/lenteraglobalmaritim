@@ -177,8 +177,12 @@ class DatabaseService {
   private state: DatabaseState;
   private listeners: Array<(state: DatabaseState) => void> = [];
   private apiSaveQueue: Promise<void> = Promise.resolve();
+  private apiRefreshPromise: Promise<void> | null = null;
+  private apiHydratePromise: Promise<void> | null = null;
   private apiSyncError: unknown = null;
   private apiRevision = '';
+  private apiStateWriteFailureNeedsReload = false;
+  private apiPaymentVoucherWritePending = false;
   private stateVersion = 0;
   private actor: { id?: string; name: string; role: UserRole; branch?: string; branchId?: string } = { name: 'System', role: 'ADMIN' };
 
@@ -209,10 +213,21 @@ class DatabaseService {
     };
   }
 
-  public async hydrate(): Promise<void> {
+  public hydrate(): Promise<void> {
+    if (this.apiHydratePromise) return this.apiHydratePromise;
+    this.apiHydratePromise = this.hydrateRemote().finally(() => {
+      this.apiHydratePromise = null;
+    });
+    return this.apiHydratePromise;
+  }
+
+  private async hydrateRemote(): Promise<void> {
     if (!apiAuth.enabled) throw new Error('API XAMPP harus diaktifkan untuk memuat database.');
     const remote = await dataApi.load();
+    this.apiStateWriteFailureNeedsReload = false;
+    this.apiSyncError = null;
     this.apiRevision = remote.revision;
+    if (!remote.state) throw new Error('State database tidak dikembalikan oleh server.');
     if (!remote.initialized && this.actor.role === 'ADMIN') {
       const defaults = this.getDefaultState();
       this.state = {
@@ -242,11 +257,21 @@ class DatabaseService {
     this.notify();
   }
 
-  public async refreshRemote(): Promise<void> {
-    if (!apiAuth.enabled) return;
+  public refreshRemote(): Promise<void> {
+    if (!apiAuth.enabled) return Promise.resolve();
+    if (this.apiRefreshPromise) return this.apiRefreshPromise;
+    this.apiRefreshPromise = this.refreshRemoteOnce().finally(() => {
+      this.apiRefreshPromise = null;
+    });
+    return this.apiRefreshPromise;
+  }
+
+  private async refreshRemoteOnce(): Promise<void> {
     await this.apiSaveQueue;
     const version = this.stateVersion;
-    const remote = await dataApi.load();
+    const remote = await dataApi.load(this.apiRevision);
+    if (remote.notModified) return;
+    if (!remote.state) throw new Error('State database tidak dikembalikan oleh server.');
     if (version !== this.stateVersion) return;
     if (remote.revision === this.apiRevision) {
       if (JSON.stringify(remote.state.auditLogs) !== JSON.stringify(this.state.auditLogs)) {
@@ -315,10 +340,17 @@ class DatabaseService {
       return false;
     }
     const snapshot = JSON.parse(JSON.stringify(this.state)) as DatabaseState;
+    const queuedDuringPaymentVoucherWrite = this.apiPaymentVoucherWritePending;
     this.apiSaveQueue = this.apiSaveQueue
       .then(async () => {
+        if (this.apiStateWriteFailureNeedsReload) {
+          throw new Error('Sinkronisasi database sebelumnya gagal. Muat ulang halaman sebelum menyimpan perubahan lain.');
+        }
         if (!this.apiRevision) throw new Error('Revisi database XAMPP tidak tersedia.');
-        const result = await dataApi.save(snapshot, this.apiRevision);
+        const stateToSave = queuedDuringPaymentVoucherWrite
+          ? JSON.parse(JSON.stringify(this.state)) as DatabaseState
+          : snapshot;
+        const result = await dataApi.save(stateToSave, this.apiRevision);
         this.apiRevision = result.revision;
         let journalNumbersChanged = false;
         if (Object.keys(result.journalNumbers).length > 0) {
@@ -334,6 +366,7 @@ class DatabaseService {
       })
       .catch((error: unknown) => {
         this.apiSyncError = error;
+        this.apiStateWriteFailureNeedsReload = true;
         window.dispatchEvent(new CustomEvent('lgm:api-save-error', {
           detail: error instanceof Error ? error.message : String(error),
         }));
@@ -389,6 +422,37 @@ class DatabaseService {
     }
 
     this.notify();
+  }
+
+  private async savePaymentVoucherDirect(
+    action: 'CREATE' | 'UPDATE',
+    id: string,
+    voucher: Partial<PaymentVoucher>,
+    applyResult: (result: Awaited<ReturnType<typeof dataApi.savePaymentVoucher>>) => void,
+  ): Promise<Awaited<ReturnType<typeof dataApi.savePaymentVoucher>>> {
+    const operation = this.apiSaveQueue.then(async () => {
+      if (!this.apiRevision) throw new Error('Revisi database XAMPP tidak tersedia.');
+      const result = await dataApi.savePaymentVoucher({
+        action,
+        id,
+        revision: this.apiRevision,
+        voucher,
+      });
+      this.apiRevision = result.revision;
+      if (!this.apiStateWriteFailureNeedsReload) this.apiSyncError = null;
+      applyResult(result);
+      return result;
+    });
+    this.apiSaveQueue = operation.then(
+      () => undefined,
+      (error: unknown) => {
+        this.apiSyncError = error;
+        window.dispatchEvent(new CustomEvent('lgm:api-save-error', {
+          detail: error instanceof Error ? error.message : String(error),
+        }));
+      },
+    );
+    return operation;
   }
 
   private async persistPaymentBatchMutation(
@@ -530,7 +594,7 @@ class DatabaseService {
 
   // Users
   public async addUser(user: Omit<User, 'id'>): Promise<User> {
-    const isHeadOfficeRole = ['ACCOUNTING', 'DIRECTOR', 'HR_ADMINISTRASI', 'HR_ADMINISTRASI_LGF'].includes(user.role);
+    const isHeadOfficeRole = ['ACCOUNTING', 'DIRECTOR'].includes(user.role);
     const branch = isHeadOfficeRole
       ? undefined
       : getBranchByValue(user.branchId || user.branch, this.state.branches);
@@ -552,7 +616,7 @@ class DatabaseService {
   public async updateUser(id: string, updates: Partial<User>): Promise<void> {
     const previousState = JSON.parse(JSON.stringify(this.state)) as DatabaseState;
     const currentUser = this.state.users.find((user) => user.id === id);
-    const headOfficeUser = ['ACCOUNTING', 'DIRECTOR', 'HR_ADMINISTRASI', 'HR_ADMINISTRASI_LGF'].includes(updates.role || currentUser?.role || '');
+    const headOfficeUser = ['ACCOUNTING', 'DIRECTOR'].includes(updates.role || currentUser?.role || '');
     const branch = headOfficeUser
       ? undefined
       : getBranchByValue(updates.branchId || updates.branch || currentUser?.branchId || currentUser?.branch, this.state.branches);
@@ -1008,7 +1072,7 @@ class DatabaseService {
     voucherIds: string[];
     paymentDate: string;
     paidFromBankAccountId: string;
-    accountingSignerName: string;
+    accountingSignerUserId: string;
     bankCharge: number;
     bankChargeExchangeRateUSDToIDR?: number;
     bankTransferReference?: string;
@@ -1075,9 +1139,9 @@ class DatabaseService {
       : normalize(bankAccount.branchName) !== normalize(branchName)) {
       throw new Error('Rekening sumber harus dimiliki branch Finance yang sedang login.');
     }
-    const accountingSignerName = input.accountingSignerName.trim();
+    const accountingSignerUserId = input.accountingSignerUserId.trim();
     const accountingSigner = (this.state.users || []).find((user) =>
-      user.role === 'DIRECTOR' && user.status === 'ACTIVE' && user.name === accountingSignerName,
+      user.id === accountingSignerUserId && user.role === 'DIRECTOR' && user.status === 'ACTIVE',
     );
     if (!accountingSigner) throw new Error('Pilih pejabat Direktur aktif pada field Mengetahui Pembukuan.');
 
@@ -1173,6 +1237,7 @@ class DatabaseService {
       paidAt,
       paidBy: this.actor.name,
       accountingSignerName: accountingSigner.name,
+      accountingSignerUserId: accountingSigner.id,
       bankTransferReference: input.bankTransferReference?.trim() || '',
       paymentProofName: input.paymentProofName || '',
       paymentProofDataUrl: input.paymentProofDataUrl || '',
@@ -1194,6 +1259,31 @@ class DatabaseService {
     return batch;
   }
 
+  private getPaymentBatchCorrectionApprover(
+    batch: PaymentBatch,
+  ): PaymentBatchCorrection['requiredApprovers'][number] {
+    let signer = batch.accountingSignerUserId
+      ? this.state.users.find((user) =>
+        user.id === batch.accountingSignerUserId && user.role === 'DIRECTOR' && user.status === 'ACTIVE',
+      )
+      : undefined;
+
+    if (!batch.accountingSignerUserId) {
+      const matchingSigners = this.state.users.filter((user) =>
+        user.role === 'DIRECTOR'
+        && user.status === 'ACTIVE'
+        && user.name.trim() === batch.accountingSignerName.trim(),
+      );
+      if (matchingSigners.length === 1) signer = matchingSigners[0];
+    }
+
+    if (!signer) {
+      throw new Error('Direktur aktif yang dipilih sebagai pejabat pembukuan pada batch tidak ditemukan.');
+    }
+
+    return { userId: signer.id, role: 'DIRECTOR', name: signer.name };
+  }
+
   public async requestPaymentBatchCorrection(
     batchId: string,
     input: {
@@ -1210,18 +1300,18 @@ class DatabaseService {
       .filter((correction) => correction.status === 'APPROVED')
       .sort((left, right) => right.requestedAt.localeCompare(left.requestedAt));
     const currentPrintDate = approvedCorrections.find((correction) => correction.correctedPrintDate)?.correctedPrintDate || batch.paymentDate;
-    const correctedPrintDate = input.correctedPrintDate?.trim() || undefined;
-    if (correctedPrintDate) {
-      const dateParts = correctedPrintDate.split('-').map(Number);
+    const requestedPrintDate = input.correctedPrintDate?.trim() || undefined;
+    if (requestedPrintDate) {
+      const dateParts = requestedPrintDate.split('-').map(Number);
       const date = new Date(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2]));
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(correctedPrintDate)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedPrintDate)
         || date.getUTCFullYear() !== dateParts[0]
         || date.getUTCMonth() !== dateParts[1] - 1
         || date.getUTCDate() !== dateParts[2]) {
         throw new Error('Tanggal koreksi dokumen tidak valid.');
       }
-      if (correctedPrintDate === currentPrintDate) throw new Error('Tanggal cetak koreksi harus berbeda dari tanggal cetak yang berlaku.');
     }
+    const correctedPrintDate = requestedPrintDate === currentPrintDate ? undefined : requestedPrintDate;
     const correctedBankCharge = input.correctedBankCharge === undefined
       ? undefined
       : Math.round(Number(input.correctedBankCharge) * 100) / 100;
@@ -1263,26 +1353,11 @@ class DatabaseService {
       throw new Error('Koreksi sebelumnya masih menunggu persetujuan.');
     }
 
-    const approversById = new Map<string, PaymentBatchCorrection['requiredApprovers'][number]>();
-    for (const allocation of batch.allocations) {
-      const voucher = this.state.paymentVouchers.find((item) => item.id === allocation.voucherId);
-      const userId = voucher?.approvalTargetUserId || '';
-      const role = voucher?.approvalTargetRole;
-      const name = voucher?.approvalTargetName?.trim() || '';
-      if (!userId || !name || (role !== 'MANAGER_OPS' && role !== 'DIRECTOR')) {
-        throw new Error(`Voucher ${allocation.requestNumber} tidak memiliki pejabat approval yang ditunjuk untuk koreksi.`);
-      }
-      const approver = this.state.users.find((user) =>
-        user.id === userId && user.role === role && user.status === 'ACTIVE' && user.name.trim() === name,
-      );
-      if (!approver) throw new Error(`Pejabat approval untuk voucher ${allocation.requestNumber} tidak aktif atau tidak sesuai.`);
-      approversById.set(userId, { userId, role, name });
-    }
-    const requiredApprovers = [...approversById.values()].sort((left, right) => left.userId.localeCompare(right.userId));
-    if (requiredApprovers.length === 0) throw new Error('Tidak ada pejabat approval yang ditunjuk pada voucher batch ini.');
+    const requiredApprovers = [this.getPaymentBatchCorrectionApprover(batch)];
 
     const correction: PaymentBatchCorrection = {
       id: `PAYMENT-BATCH-CORRECTION-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      approvalPolicy: 'ACCOUNTING_SIGNER',
       ...(correctedPrintDate ? { correctedPrintDate } : {}),
       ...(correctedBankCharge !== undefined && hasBankChargeCorrection
         ? {
@@ -1391,7 +1466,10 @@ class DatabaseService {
     return `OPJ-${String(maxSequence + 1).padStart(4, '0')}-${suffix}`;
   }
 
-  public async addPaymentVoucher(voucher: Omit<PaymentVoucher, 'id' | 'requestNumber' | 'createdAt'>): Promise<PaymentVoucher> {
+  public async addPaymentVoucher(
+    voucher: Omit<PaymentVoucher, 'id' | 'requestNumber' | 'createdAt'>,
+    submissionId?: string,
+  ): Promise<PaymentVoucher> {
     const previousVouchers = this.state.paymentVouchers;
     const previousAuditLogs = this.state.auditLogs;
     const branchName = this.getActorBranch();
@@ -1401,10 +1479,28 @@ class DatabaseService {
       branchName,
       branchId: this.getActorBranchId(),
       status: 'PENDING_MANAGER',
-      id: `PV-${Date.now()}`,
+      id: submissionId || `PV-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       requestNumber,
       createdAt: new Date().toISOString(),
     };
+    if (apiAuth.enabled) {
+      if (this.apiPaymentVoucherWritePending) throw new Error('Request Payment lain sedang disimpan. Tunggu sebentar lalu coba lagi.');
+      this.apiPaymentVoucherWritePending = true;
+      let savedVoucher = newVoucher;
+      try {
+        await this.savePaymentVoucherDirect('CREATE', newVoucher.id, newVoucher, (result) => {
+          savedVoucher = { ...newVoucher, ...result.voucher } as PaymentVoucher;
+          this.state.paymentVouchers = [savedVoucher, ...(this.state.paymentVouchers || [])];
+          if (result.auditLog) this.state.auditLogs = [result.auditLog, ...previousAuditLogs].slice(0, 1000);
+          this.stateVersion += 1;
+          this.notify();
+        });
+        return savedVoucher;
+      } finally {
+        this.apiPaymentVoucherWritePending = false;
+      }
+    }
+
     this.state.paymentVouchers = [newVoucher, ...(this.state.paymentVouchers || [])];
     this.audit('CREATE', 'PAYMENT_VOUCHER', `Created payment voucher ${requestNumber}`, newVoucher.id);
     await this.persistPaymentVoucherMutation(previousVouchers, previousAuditLogs);
@@ -1417,9 +1513,29 @@ class DatabaseService {
     const previousVouchers = this.state.paymentVouchers;
     const previousAuditLogs = this.state.auditLogs;
     const resubmit = existing.status === 'REJECTED';
-    this.state.paymentVouchers = this.state.paymentVouchers.map((v) => (v.id === id
+    const updatedVoucher = this.state.paymentVouchers.map((v) => (v.id === id
       ? { ...v, ...patch, ...(resubmit ? { status: 'PENDING_MANAGER' as const, managerNote: '', reviewedBy: '', reviewedAt: '' } : {}) }
       : v));
+    if (apiAuth.enabled) {
+      if (this.apiPaymentVoucherWritePending) throw new Error('Request Payment lain sedang disimpan. Tunggu sebentar lalu coba lagi.');
+      const voucher = updatedVoucher.find((item) => item.id === id);
+      if (!voucher) throw new Error('Payment Voucher tidak ditemukan.');
+      this.apiPaymentVoucherWritePending = true;
+      try {
+        await this.savePaymentVoucherDirect('UPDATE', id, voucher, (result) => {
+          const savedVoucher = { ...voucher, ...result.voucher } as PaymentVoucher;
+          this.state.paymentVouchers = updatedVoucher.map((item) => item.id === id ? savedVoucher : item);
+          if (result.auditLog) this.state.auditLogs = [result.auditLog, ...previousAuditLogs].slice(0, 1000);
+          this.stateVersion += 1;
+          this.notify();
+        });
+        return;
+      } finally {
+        this.apiPaymentVoucherWritePending = false;
+      }
+    }
+
+    this.state.paymentVouchers = updatedVoucher;
     this.audit('UPDATE', 'PAYMENT_VOUCHER', `Updated payment voucher ${existing.requestNumber}`, id);
     await this.persistPaymentVoucherMutation(previousVouchers, previousAuditLogs);
   }
@@ -1434,10 +1550,24 @@ class DatabaseService {
       throw new Error('Voucher ini hanya dapat diproses oleh user approver yang dituju.');
     }
     if (decision === 'REJECTED' && !note.trim()) throw new Error('Alasan penolakan wajib diisi.');
+    if (apiAuth.enabled) {
+      await this.apiSaveQueue;
+      await dataApi.reviewPaymentVoucher({ voucherId: id, decision, note: note.trim() });
+      try {
+        await this.refreshRemote();
+      } catch (error) {
+        this.apiSyncError = error;
+        throw new Error('Voucher berhasil diproses di database, tetapi status terbaru gagal dimuat. Muat ulang halaman sebelum melanjutkan.');
+      }
+      this.apiSyncError = null;
+      return;
+    }
+
     const previousVouchers = this.state.paymentVouchers;
     const previousAuditLogs = this.state.auditLogs;
+    const reviewedAt = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     this.state.paymentVouchers = this.state.paymentVouchers.map((v) => (v.id === id
-      ? { ...v, status: decision, managerNote: note.trim(), reviewedBy: reviewer, reviewedAt: new Date().toISOString() }
+      ? { ...v, status: decision, managerNote: note.trim(), reviewedBy: reviewer, reviewedAt }
       : v));
     this.audit(decision === 'APPROVED' ? 'APPROVE' : 'REJECT', 'PAYMENT_VOUCHER', `Payment voucher ${existing.requestNumber} ${decision}`, id);
     await this.persistPaymentVoucherMutation(previousVouchers, previousAuditLogs);
@@ -1567,15 +1697,54 @@ class DatabaseService {
   public updateJob(jobId: string, updates: Partial<JobCall>, auditDescription?: string): boolean {
     const existingJob = this.getJob(jobId);
     if (existingJob?.voidedAt) return false;
-    if (existingJob && this.actor.role === 'FDA' && existingJob.managerApproval?.status !== 'APPROVED') {
-      return false;
-    }
-    if (
-      existingJob &&
-      this.actor.role === 'FDA' &&
-      (existingJob.fda?.approvalStatus === 'SUBMITTED' || existingJob.fda?.fdaApproved)
-    ) {
-      return false;
+    if (existingJob && this.actor.role === 'FDA') {
+      if (
+        existingJob.currentStage === 'CLOSED'
+        || existingJob.status === 'CLOSED'
+        || existingJob.closing?.isClosed
+        || existingJob.fda?.approvalStatus === 'SUBMITTED'
+        || existingJob.fda?.approvalStatus === 'APPROVED'
+        || existingJob.fda?.fdaApproved
+      ) {
+        return false;
+      }
+
+      if (existingJob.managerApproval?.status !== 'APPROVED') {
+        const allowedFields = new Set(['fda', 'fdaItems', 'currentStage']);
+        if (Object.keys(updates).some((field) => !allowedFields.has(field))) return false;
+        if (
+          updates.currentStage !== undefined
+          && updates.currentStage !== 'FDA'
+          && updates.currentStage !== existingJob.currentStage
+        ) {
+          return false;
+        }
+        if (updates.fda) {
+          const editableFdaFields = new Set([
+            'currency',
+            'exchangeRateUSDToIDR',
+            'eta',
+            'etd',
+            'etaRemarks',
+            'etdRemarks',
+            'pph23Applied',
+            'globalVatApplied',
+            'discountAmount',
+            'pdfFileName',
+            'pdfDataUrl',
+          ]);
+          const fdaFields = new Set([
+            ...Object.keys(existingJob.fda || {}),
+            ...Object.keys(updates.fda),
+          ]);
+          if ([...fdaFields].some((field) =>
+            !editableFdaFields.has(field)
+            && existingJob.fda?.[field as keyof typeof existingJob.fda] !== updates.fda?.[field as keyof typeof updates.fda]
+          )) {
+            return false;
+          }
+        }
+      }
     }
     if (
       existingJob &&
@@ -1784,6 +1953,9 @@ class DatabaseService {
   }
 
   public async createJob(jobData: Partial<JobCall>): Promise<JobCall> {
+    if (this.apiPaymentVoucherWritePending) {
+      throw new Error('Request Payment sedang disimpan. Tunggu sebentar sebelum membuat Job.');
+    }
     const year = new Date().getFullYear();
     const documentDate = toLocalDate(new Date());
     const actorBranch = this.actor.role === 'SALES'
@@ -2133,6 +2305,56 @@ class DatabaseService {
     return true;
   }
 
+  public async approveJobQuoteAndPersist(
+    jobId: string,
+    approverName: string,
+    notes?: string,
+  ): Promise<{ saved: boolean; error?: string }> {
+    if (!apiAuth.enabled) return { saved: false, error: 'API MariaDB/Hostinger harus aktif untuk approval Job.' };
+    try {
+      const result = await dataApi.reviewJobApproval({
+        jobId,
+        decision: 'APPROVED',
+        notes: notes?.trim() || 'Approved by Operations Manager.',
+      });
+      this.apiRevision = result.revision;
+      await this.refreshRemote().catch((error: unknown) => {
+        console.error('Manager approval refresh failed:', error);
+      });
+      return { saved: true };
+    } catch (error) {
+      return {
+        saved: false,
+        error: error instanceof Error ? error.message : 'Approval Job gagal disimpan.',
+      };
+    }
+  }
+
+  public async rejectJobQuoteAndPersist(
+    jobId: string,
+    approverName: string,
+    notes?: string,
+  ): Promise<{ saved: boolean; error?: string }> {
+    if (!apiAuth.enabled) return { saved: false, error: 'API MariaDB/Hostinger harus aktif untuk penolakan Job.' };
+    try {
+      const result = await dataApi.reviewJobApproval({
+        jobId,
+        decision: 'REJECTED',
+        notes: notes?.trim() || 'Rejected: Please review the EPDA Amount.',
+      });
+      this.apiRevision = result.revision;
+      await this.refreshRemote().catch((error: unknown) => {
+        console.error('Manager approval refresh failed:', error);
+      });
+      return { saved: true };
+    } catch (error) {
+      return {
+        saved: false,
+        error: error instanceof Error ? error.message : 'Penolakan Job gagal disimpan.',
+      };
+    }
+  }
+
   public rejectJobQuote(jobId: string, approverName: string, notes?: string): boolean {
     const job = this.getJob(jobId);
     if (!job) return false;
@@ -2220,6 +2442,56 @@ class DatabaseService {
     });
     this.audit('REJECT', 'FDA_APPROVAL', `Rejected FDA for ${jobId}`, jobId);
     return true;
+  }
+
+  public async approveFDAAndPersist(
+    jobId: string,
+    approverName: string,
+    notes?: string,
+  ): Promise<{ saved: boolean; error?: string }> {
+    if (!apiAuth.enabled) return { saved: false, error: 'API MariaDB/Hostinger harus aktif untuk approval FDA.' };
+    try {
+      const result = await dataApi.reviewFdaApproval({
+        jobId,
+        decision: 'APPROVED',
+        notes: notes?.trim() || 'FDA disetujui Manager OPS dan diteruskan ke Finance.',
+      });
+      this.apiRevision = result.revision;
+      await this.refreshRemote().catch((error: unknown) => {
+        console.error('FDA approval refresh failed:', error);
+      });
+      return { saved: true };
+    } catch (error) {
+      return {
+        saved: false,
+        error: error instanceof Error ? error.message : 'Approval FDA gagal disimpan.',
+      };
+    }
+  }
+
+  public async rejectFDAAndPersist(
+    jobId: string,
+    reviewerName: string,
+    notes?: string,
+  ): Promise<{ saved: boolean; error?: string }> {
+    if (!apiAuth.enabled) return { saved: false, error: 'API MariaDB/Hostinger harus aktif untuk penolakan FDA.' };
+    try {
+      const result = await dataApi.reviewFdaApproval({
+        jobId,
+        decision: 'REJECTED',
+        notes: notes?.trim() || 'FDA dikembalikan untuk revisi oleh Manager OPS.',
+      });
+      this.apiRevision = result.revision;
+      await this.refreshRemote().catch((error: unknown) => {
+        console.error('FDA rejection refresh failed:', error);
+      });
+      return { saved: true };
+    } catch (error) {
+      return {
+        saved: false,
+        error: error instanceof Error ? error.message : 'Penolakan FDA gagal disimpan.',
+      };
+    }
   }
 
   // Close Job Action — only after FDA and AR/Invoice are complete.

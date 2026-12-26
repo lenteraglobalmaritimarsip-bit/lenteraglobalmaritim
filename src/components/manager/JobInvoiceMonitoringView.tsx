@@ -1,17 +1,22 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { Currency, JobCall } from '../../types';
 import { convertPrincipalReceiptAmount } from '../../utils/principalInvoice';
 import { formatDateDisplay } from '../../utils/date';
+import { ApprovedSalesPdaTotal, listApprovedFdaPdaTotals } from '../../lib/api';
 
 interface JobInvoiceMonitoringViewProps {
   jobCalls: JobCall[];
-  audience: 'MANAGER_OPS' | 'DIRECTOR';
+  audience: 'FDA' | 'MANAGER_OPS' | 'DIRECTOR';
 }
 
 interface InvoiceMonitoringRow {
   job: JobCall;
   approvalDate: string;
+  invoiceSource: 'FDA' | 'FPDA';
+  invoiceNo: string;
+  currency: Currency;
+  exchangeRate: number;
   totalBilledIDR: number;
   advancePaymentIDR: number;
   remainingIDR: number;
@@ -62,16 +67,30 @@ const getReceiptAmountIDR = (
   exchangeRate?: number,
 ) => convertPrincipalReceiptAmount(job, amount, currency, 'IDR', exchangeRate);
 
-const buildMonitoringRow = (job: JobCall): InvoiceMonitoringRow => {
-  const currency = job.fda.currency || job.currency || 'IDR';
-  const exchangeRate = Number(
-    job.fda.exchangeRateUSDToIDR
-    || job.quotation?.epda?.exchangeRateUSDToIDR
-    || 0,
-  );
-  const rawTotal = Math.max(0, Number(job.fda.finalBilledToPrincipal || 0));
+const isCrewOnlyJob = (job: JobCall) =>
+  (job.purposeOfCall === 'CREW_CHANGE_ONLY' || job.purposeOfCall === 'CREW_PASSENGER_OPERATIONS')
+  && (job.quotation?.epda?.items || []).length === 0
+  && !(job.quotation?.epda?.totalAmount > 0);
+
+const buildMonitoringRow = (job: JobCall, approvedFpda?: ApprovedSalesPdaTotal): InvoiceMonitoringRow => {
+  const isFpdaSource = isCrewOnlyJob(job)
+    && job.managerApproval?.status === 'APPROVED'
+    && Boolean(approvedFpda);
+  const currency = isFpdaSource
+    ? approvedFpda!.currency
+    : job.fda.currency || job.currency || 'IDR';
+  const exchangeRate = isFpdaSource
+    ? Number(approvedFpda!.exchangeRate || 0)
+    : Number(job.fda.exchangeRateUSDToIDR || job.quotation?.epda?.exchangeRateUSDToIDR || 0);
+  const rawTotal = isFpdaSource
+    ? Math.max(0, Number(approvedFpda!.total || 0))
+    : Math.max(0, Number(job.fda.finalBilledToPrincipal || 0));
   const totalBilledIDR = Math.round(currency === 'USD' ? rawTotal * exchangeRate : rawTotal);
-  const receipts = (job.principalReceipts || []).filter((receipt) => receipt.invoiceType !== 'FPDA');
+  const receipts = (job.principalReceipts || []).filter((receipt) =>
+    isFpdaSource
+      ? receipt.invoiceType === 'FPDA'
+      : true,
+  );
   let advancePaymentIDR = 0;
   let totalReceivedIDR = 0;
   const receiptEvents: ReceiptEvent[] = [];
@@ -108,7 +127,9 @@ const buildMonitoringRow = (job: JobCall): InvoiceMonitoringRow => {
 
   const remainingIDR = Math.max(0, totalBilledIDR - Math.round(totalReceivedIDR));
   const isPaid = remainingIDR === 0;
-  const approvalDate = dateOnlyInJakarta(job.fda.approvedAt) || dateOnlyInJakarta(job.fda.date);
+  const approvalDate = isFpdaSource
+    ? dateOnlyInJakarta(job.managerApproval.approvedAt)
+    : dateOnlyInJakarta(job.fda.approvedAt) || dateOnlyInJakarta(job.fda.date);
   const sortedEvents = [...receiptEvents].sort((first, second) => first.date.localeCompare(second.date));
   let cumulativeReceived = 0;
   let settlementDate = '';
@@ -129,6 +150,10 @@ const buildMonitoringRow = (job: JobCall): InvoiceMonitoringRow => {
   return {
     job,
     approvalDate,
+    invoiceSource: isFpdaSource ? 'FPDA' : 'FDA',
+    invoiceNo: isFpdaSource ? approvedFpda!.pdaNo || '-' : job.fda.fdaNo || '-',
+    currency,
+    exchangeRate,
     totalBilledIDR,
     advancePaymentIDR: Math.max(0, Math.round(advancePaymentIDR)),
     remainingIDR,
@@ -139,18 +164,53 @@ const buildMonitoringRow = (job: JobCall): InvoiceMonitoringRow => {
 
 export const JobInvoiceMonitoringView: React.FC<JobInvoiceMonitoringViewProps> = ({ jobCalls, audience }) => {
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [approvedFpdaTotals, setApprovedFpdaTotals] = useState<ApprovedSalesPdaTotal[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listApprovedFdaPdaTotals()
+      .then((totals) => { if (!cancelled) setApprovedFpdaTotals(totals); })
+      .catch((error) => console.error('Approved FPDA totals failed to load:', error));
+    return () => { cancelled = true; };
+  }, []);
+
   const rows = useMemo(() => jobCalls
-    .filter((job) => Boolean(job.fda?.fdaApproved || job.fda?.approvalStatus === 'APPROVED'))
-    .map(buildMonitoringRow)
+    .filter((job) => {
+      const fdaApproved = Boolean(job.fda?.fdaApproved || job.fda?.approvalStatus === 'APPROVED');
+      const approvedFpda = approvedFpdaTotals.find((fpda) =>
+        fpda.jobId === job.jobId && Boolean(fpda.pdaNo) && fpda.total > 0,
+      );
+      const crewOnlyFpdaApproved = isCrewOnlyJob(job)
+        && job.managerApproval?.status === 'APPROVED'
+        && Boolean(approvedFpda);
+      return fdaApproved || crewOnlyFpdaApproved;
+    })
+    .map((job) => {
+      const approvedFpda = approvedFpdaTotals.find((fpda) =>
+        fpda.jobId === job.jobId && Boolean(fpda.pdaNo) && fpda.total > 0,
+      );
+      return buildMonitoringRow(job, approvedFpda);
+    })
     .sort((first, second) => {
       const firstDate = first.approvalDate || '9999-12-31';
       const secondDate = second.approvalDate || '9999-12-31';
       return firstDate.localeCompare(secondDate) || first.job.jobId.localeCompare(second.job.jobId);
-    }), [jobCalls]);
-  const filteredRows = rows.filter(({ job }) => (
-    `${job.jobId} ${job.vesselName} ${job.customerName} ${job.fda.fdaNo}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+    }), [approvedFpdaTotals, jobCalls]);
+  const filteredRows = rows.filter(({ job, invoiceSource, invoiceNo }) => (
+    `${job.jobId} ${job.vesselName} ${job.customerName} ${invoiceSource} ${invoiceNo}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
   ));
-  const roleTitle = audience === 'DIRECTOR' ? 'Direktur' : 'Manager Operations';
+  const pageSize = 10;
+  const pageCount = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pageGroupStart = Math.floor((currentPage - 1) / 7) * 7 + 1;
+  const pageGroupEnd = Math.min(pageGroupStart + 6, pageCount);
+  const paginatedRows = filteredRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const roleTitle = audience === 'DIRECTOR'
+    ? 'Direktur'
+    : audience === 'FDA'
+      ? 'FDA'
+      : 'Manager Operations';
 
   return (
     <div className="space-y-5">
@@ -158,13 +218,16 @@ export const JobInvoiceMonitoringView: React.FC<JobInvoiceMonitoringViewProps> =
         <div className="text-[10px] font-bold uppercase tracking-widest text-blue-600">{roleTitle}</div>
         <h1 className="mt-1 text-xl font-black text-slate-900 lg:text-2xl">Monitoring JOB Invoice</h1>
         <p className="mt-1 text-xs text-slate-500">
-          FDA yang telah disetujui, termasuk histori job yang sudah ditutup. Nilai ditampilkan dalam Rupiah; untuk FDA USD, kurs FDA ikut ditampilkan.
+          FDA reguler atau FPDA crew-only yang telah disetujui, termasuk histori job yang sudah ditutup. Nilai ditampilkan dalam Rupiah; untuk USD, kurs invoice ikut ditampilkan.
         </p>
         <label className="relative mt-4 block w-full max-w-md">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(1);
+            }}
             placeholder="Cari Job Vessel, kapal, customer, atau No FDA..."
             className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-blue-400"
           />
@@ -180,8 +243,9 @@ export const JobInvoiceMonitoringView: React.FC<JobInvoiceMonitoringViewProps> =
                 <th className="px-3 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Job Vessel</th>
                 <th className="px-3 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Vessel Name</th>
                 <th className="px-3 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Customer</th>
-                <th className="px-3 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Date FDA</th>
-                <th className="px-3 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">No FDA</th>
+                <th className="px-3 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Jenis Invoice</th>
+                <th className="px-3 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Tanggal Approval</th>
+                <th className="px-3 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">No Dokumen</th>
                 <th className="px-3 py-3 text-right text-[10px] font-bold uppercase tracking-wider text-slate-500">Total Tagihan</th>
                 <th className="px-3 py-3 text-right text-[10px] font-bold uppercase tracking-wider text-slate-500">Advance Payment</th>
                 <th className="px-3 py-3 text-right text-[10px] font-bold uppercase tracking-wider text-slate-500">Sisa Tagihan</th>
@@ -192,33 +256,34 @@ export const JobInvoiceMonitoringView: React.FC<JobInvoiceMonitoringViewProps> =
             <tbody className="divide-y divide-slate-100">
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="px-4 py-12 text-center text-sm text-slate-400">
-                    {rows.length ? 'Tidak ada invoice yang cocok dengan pencarian.' : 'Belum ada FDA yang disetujui.'}
+                  <td colSpan={12} className="px-4 py-12 text-center text-sm text-slate-400">
+                    {rows.length ? 'Tidak ada invoice yang cocok dengan pencarian.' : 'Belum ada FDA atau FPDA crew-only yang disetujui.'}
                   </td>
                 </tr>
-              ) : filteredRows.map((row, index) => {
-                const currency = row.job.fda.currency || row.job.currency || 'IDR';
-                const exchangeRate = Number(
-                  row.job.fda.exchangeRateUSDToIDR
-                  || row.job.quotation?.epda?.exchangeRateUSDToIDR
-                  || 0,
-                );
-                const originalTotal = Number(row.job.fda.finalBilledToPrincipal || 0);
+              ) : paginatedRows.map((row, index) => {
+                const originalTotal = row.invoiceSource === 'FPDA'
+                  ? approvedFpdaTotals.find((fpda) => fpda.jobId === row.job.jobId)?.total || 0
+                  : Number(row.job.fda.finalBilledToPrincipal || 0);
                 return (
                   <tr key={row.job.jobId} className="hover:bg-slate-50/70">
-                    <td className="whitespace-nowrap px-3 py-3 text-sm text-slate-600">{index + 1}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-sm text-slate-600">{(currentPage - 1) * pageSize + index + 1}</td>
                     <td className="whitespace-nowrap px-3 py-3 text-sm font-semibold text-slate-800">{row.job.jobId}</td>
                     <td className="whitespace-nowrap px-3 py-3 text-sm text-slate-700">{row.job.vesselName || '-'}</td>
                     <td className="whitespace-nowrap px-3 py-3 text-sm text-slate-700">{row.job.customerName || '-'}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-sm">
+                      <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${row.invoiceSource === 'FPDA' ? 'bg-violet-50 text-violet-700' : 'bg-blue-50 text-blue-700'}`}>
+                        {row.invoiceSource}
+                      </span>
+                    </td>
                     <td className="whitespace-nowrap px-3 py-3 text-sm text-slate-600">{formatDateDisplay(row.approvalDate)}</td>
-                    <td className="whitespace-nowrap px-3 py-3 text-sm font-medium text-slate-700">{row.job.fda.fdaNo || '-'}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-sm font-medium text-slate-700">{row.invoiceNo}</td>
                     <td className="whitespace-nowrap px-3 py-3 text-right text-sm font-mono text-slate-800">
                       <div>{idrFormatter.format(row.totalBilledIDR)}</div>
-                      {currency === 'USD' && (
+                      {row.currency === 'USD' && (
                         <div className="mt-1 text-[11px] text-slate-500">
                           USD {new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(originalTotal)}
                           {' × Rp '}
-                          {new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(exchangeRate)}
+                          {new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(row.exchangeRate)}
                         </div>
                       )}
                     </td>
@@ -238,6 +303,43 @@ export const JobInvoiceMonitoringView: React.FC<JobInvoiceMonitoringViewProps> =
             </tbody>
           </table>
         </div>
+        {filteredRows.length > 0 && (
+          <footer className="flex justify-center gap-1 border-t border-slate-200 px-4 py-3">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+                disabled={currentPage === 1}
+                className="rounded border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Back
+              </button>
+              {Array.from({ length: pageGroupEnd - pageGroupStart + 1 }, (_, index) => pageGroupStart + index).map((pageNumber) => (
+                <button
+                  key={pageNumber}
+                  type="button"
+                  onClick={() => setPage(pageNumber)}
+                  aria-current={currentPage === pageNumber ? 'page' : undefined}
+                  className={`rounded border px-3 py-1.5 text-xs ${
+                    currentPage === pageNumber
+                      ? 'border-sky-500 bg-sky-100 font-semibold text-sky-800'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {pageNumber}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+                disabled={currentPage === pageCount}
+                className="rounded border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Next
+              </button>
+            </div>
+          </footer>
+        )}
       </section>
     </div>
   );

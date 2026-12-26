@@ -457,6 +457,11 @@ try {
     if (in_array('exchange_rate_usd_to_idr', $receivableColumns, true)) {
         $insertValues['exchange_rate_usd_to_idr'] = $exchangeRate;
     }
+    $stateLock = $pdo->query("SELECT GET_LOCK('maritimport_app_state', 10)")->fetchColumn();
+    if ((int) $stateLock !== 1) {
+        jsonResponse(['error' => 'Database sedang memproses perubahan lain. Coba lagi sebentar.'], 503);
+    }
+
     $pdo->beginTransaction();
     try {
         $receiptNumber = allocateReceivableVoucherNumber($pdo, (int) $branchId, $incomeDate);
@@ -468,12 +473,15 @@ try {
             . 'VALUES (:' . implode(', :', $insertColumns) . ')'
         );
         $insert->execute($insertValues);
+        $revision = advanceApplicationStateRevision($pdo);
         $pdo->commit();
+        $pdo->query("SELECT RELEASE_LOCK('maritimport_app_state')");
     } catch (Throwable $error) {
         if ($pdo->inTransaction()) $pdo->rollBack();
+        $pdo->query("SELECT RELEASE_LOCK('maritimport_app_state')");
         throw $error;
     }
-    jsonResponse(['ok' => true, 'receiptNumber' => $receiptNumber]);
+    jsonResponse(['ok' => true, 'receiptNumber' => $receiptNumber, 'revision' => $revision]);
 } catch (PDOException $error) {
     error_log('MaritimPort receivables database error: ' . $error->getMessage());
     jsonResponse(['error' => 'Accounts Receivable database operation failed'], 500);

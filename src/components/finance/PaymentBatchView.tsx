@@ -5,6 +5,7 @@ import { db } from '../../db/storage';
 import { loadUsdIdrRateForDate } from '../../lib/api';
 import { formatDateDisplay } from '../../utils/date';
 import { getLatestApprovedPaymentBatchBankChargeCorrection, getLatestApprovedPaymentBatchPrintCorrection, printPaymentBatchReceipt } from '../../utils/paymentBatchPrint';
+import { DateInput } from '../shared/DateInput';
 
 interface PaymentBatchViewProps {
   paymentVouchers: PaymentVoucher[];
@@ -39,6 +40,8 @@ const paymentBatchPvReference = (batch: PaymentBatch) => batch.batchNumber.start
   ? batch.batchNumber
   : batch.allocations.find((allocation) => allocation.voucherNumber.startsWith('PV'))?.voucherNumber || batch.batchNumber;
 
+const paymentBatchPaidDate = (batch: PaymentBatch) => String(batch.paidAt || batch.paymentDate || '').slice(0, 10);
+
 const PAYMENT_BATCH_HISTORY_PAGE_SIZE = 50;
 
 export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
@@ -55,7 +58,7 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
   const [requestPaymentDateTo, setRequestPaymentDateTo] = useState('');
   const [vendorNameFilter, setVendorNameFilter] = useState('');
   const [bankAccountId, setBankAccountId] = useState('');
-  const [accountingSignerName, setAccountingSignerName] = useState('');
+  const [accountingSignerUserId, setAccountingSignerUserId] = useState('');
   const [bankCharge, setBankCharge] = useState('0');
   const [bankTransferReference, setBankTransferReference] = useState('');
   const [proof, setProof] = useState<{ name: string; dataUrl: string } | null>(null);
@@ -64,6 +67,7 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [expandedBatchId, setExpandedBatchId] = useState<string | null>(null);
   const [historyPage, setHistoryPage] = useState(1);
+  const [paidDateFilter, setPaidDateFilter] = useState('');
   const [correctionBatchId, setCorrectionBatchId] = useState<string | null>(null);
   const [correctionDate, setCorrectionDate] = useState('');
   const [correctionBankCharge, setCorrectionBankCharge] = useState('');
@@ -97,16 +101,22 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
   }, [candidates, requestPaymentDateFrom, requestPaymentDateTo, vendorNameFilter]);
   const orderedBatches = useMemo(
     () => [...paymentBatches].sort((left, right) =>
-      paymentBatchPvReference(right).localeCompare(paymentBatchPvReference(left), undefined, { numeric: true, sensitivity: 'base' })
-      || String(right.paidAt).localeCompare(String(left.paidAt)),
+      paymentBatchPaidDate(right).localeCompare(paymentBatchPaidDate(left))
+      || paymentBatchPvReference(right).localeCompare(paymentBatchPvReference(left), undefined, { numeric: true, sensitivity: 'base' }),
     ),
     [paymentBatches],
   );
-  const historyPageCount = Math.max(1, Math.ceil(orderedBatches.length / PAYMENT_BATCH_HISTORY_PAGE_SIZE));
+  const filteredBatches = useMemo(
+    () => paidDateFilter
+      ? orderedBatches.filter((batch) => paymentBatchPaidDate(batch) === paidDateFilter)
+      : orderedBatches,
+    [orderedBatches, paidDateFilter],
+  );
+  const historyPageCount = Math.max(1, Math.ceil(filteredBatches.length / PAYMENT_BATCH_HISTORY_PAGE_SIZE));
   const currentHistoryPage = Math.min(historyPage, historyPageCount);
   const historyPageGroupStart = Math.floor((currentHistoryPage - 1) / 10) * 10 + 1;
   const historyPageGroupEnd = Math.min(historyPageGroupStart + 9, historyPageCount);
-  const paginatedBatches = orderedBatches.slice(
+  const paginatedBatches = filteredBatches.slice(
     (currentHistoryPage - 1) * PAYMENT_BATCH_HISTORY_PAGE_SIZE,
     currentHistoryPage * PAYMENT_BATCH_HISTORY_PAGE_SIZE,
   );
@@ -262,7 +272,7 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
       setCorrectionBankChargeRate(null);
       setCorrectionBankChargeRateError('');
       setCorrectionReason('');
-      setMessage('Permintaan koreksi berhasil dikirim kepada seluruh pejabat approval yang ditunjuk pada voucher.');
+      setMessage('Permintaan koreksi berhasil dikirim kepada Direktur yang dipilih sebagai pejabat pembukuan batch.');
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Permintaan koreksi dokumen gagal dikirim.');
     } finally {
@@ -283,7 +293,7 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
       setError('Pilih rekening sumber pembayaran.');
       return;
     }
-    if (!directorUsers.some((user) => user.name === accountingSignerName)) {
+    if (!directorUsers.some((user) => user.id === accountingSignerUserId)) {
       setError('Pilih pejabat Direktur aktif pada field Mengetahui Pembukuan.');
       return;
     }
@@ -307,7 +317,7 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
         voucherIds: selected.map((voucher) => voucher.id),
         paymentDate,
         paidFromBankAccountId: bankAccountId,
-        accountingSignerName,
+        accountingSignerUserId,
         bankCharge: bankChargeAmount,
         bankChargeExchangeRateUSDToIDR: currency === 'USD' ? bookingExchangeRate?.rate : 1,
         bankTransferReference,
@@ -337,7 +347,7 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">Finance · Payment Batch</div>
                 <h1 className="mt-1 text-xl font-black text-slate-900">Ajukan koreksi Payment Batch</h1>
-                <p className="mt-1 text-sm text-slate-600">Periksa nomor batch dan isi nilai koreksi yang diperlukan. Pengajuan akan dikirim kepada seluruh pejabat approval yang ditunjuk pada voucher.</p>
+                <p className="mt-1 text-sm text-slate-600">Periksa nomor batch dan isi nilai koreksi yang diperlukan. Pengajuan akan dikirim kepada Direktur yang dipilih Finance sebagai pejabat pembukuan batch.</p>
               </div>
             </div>
             <div className="rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 sm:min-w-56">
@@ -351,7 +361,7 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <p className="text-sm leading-6 text-slate-600">
-            Tanggal cetak hanya mengubah dokumen, bukan tanggal transaksi. Bank Charge yang disetujui memperbarui batch yang sama dan sumber Accounting. Voucher tetap PAID dan tidak dibuat pembayaran baru.
+            Tanggal cetak hanya mengubah dokumen, bukan tanggal transaksi. Jika tanggal tidak berubah, boleh tetap sama atau dikosongkan. Bank Charge yang disetujui memperbarui batch yang sama dan sumber Accounting. Voucher tetap PAID dan tidak dibuat pembayaran baru.
           </p>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             <label className="block text-sm font-semibold text-slate-700">Tanggal pada dokumen cetak <span className="font-normal text-slate-500">(opsional)</span>
@@ -546,9 +556,9 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
             </label>
             <div className="space-y-4">
               <label className="block text-xs font-semibold text-slate-600">Mengetahui Pembukuan
-                <select value={accountingSignerName} onChange={(event) => setAccountingSignerName(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800">
+                <select value={accountingSignerUserId} onChange={(event) => setAccountingSignerUserId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800">
                   <option value="">Pilih Direktur...</option>
-                  {directorUsers.map((user) => <option key={user.id} value={user.name}>{user.name}</option>)}
+                  {directorUsers.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
                 </select>
                 {directorUsers.length === 0 && <span className="mt-1 block text-[11px] text-rose-700">Tidak ada user Direktur aktif. Aktifkan akun Direktur sebelum memproses batch.</span>}
               </label>
@@ -595,12 +605,34 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
       </section>
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 p-4">
-          <h2 className="font-bold text-slate-900">Riwayat Payment Batch</h2>
-          <p className="mt-1 text-xs text-slate-500">Setiap batch adalah satu transfer; rincian alokasi tetap tercatat per nomor PV dan Job.</p>
+        <div className="flex flex-col justify-between gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-end">
+          <div>
+            <h2 className="font-bold text-slate-900">Riwayat Payment Batch</h2>
+            <p className="mt-1 text-xs text-slate-500">Setiap batch adalah satu transfer; rincian alokasi tetap tercatat per nomor PV dan Job.</p>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="grid gap-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              Date Paid
+              <DateInput
+                value={paidDateFilter}
+                onChange={(value) => { setPaidDateFilter(value); setHistoryPage(1); setExpandedBatchId(null); }}
+                inputClassName="w-36 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700"
+                ariaLabel="Filter Date Paid"
+              />
+            </label>
+            {paidDateFilter && (
+              <button
+                type="button"
+                onClick={() => { setPaidDateFilter(''); setHistoryPage(1); setExpandedBatchId(null); }}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Reset
+              </button>
+            )}
+          </div>
         </div>
-        {orderedBatches.length === 0 ? (
-          <div className="p-6 text-sm text-slate-500">Belum ada Payment Batch.</div>
+        {filteredBatches.length === 0 ? (
+          <div className="p-6 text-sm text-slate-500">{orderedBatches.length === 0 ? 'Belum ada Payment Batch.' : 'Tidak ada Payment Batch pada Date Paid yang dipilih.'}</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-left text-xs">
@@ -627,7 +659,7 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
                           <span className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />{paymentBatchPvReference(batch)}</span>
                         </td>
                         <td className="px-4 py-3 text-slate-600">
-                          {formatDateDisplay(batch.paidAt || batch.paymentDate)}
+                          {formatDateDisplay(paymentBatchPaidDate(batch))}
                           <span className="mt-1 block text-[10px] text-slate-400">{batch.branchName}</span>
                         </td>
                         <td className="px-4 py-3 text-right font-bold text-slate-900">{money(batch.totalAmount, batch.currency)}</td>
@@ -722,10 +754,10 @@ export const PaymentBatchView: React.FC<PaymentBatchViewProps> = ({
             </table>
           </div>
         )}
-        {orderedBatches.length > 0 && (
+        {filteredBatches.length > 0 && (
           <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-xs text-slate-500 sm:flex-row">
             <span>
-              Menampilkan {(currentHistoryPage - 1) * PAYMENT_BATCH_HISTORY_PAGE_SIZE + 1}–{Math.min(currentHistoryPage * PAYMENT_BATCH_HISTORY_PAGE_SIZE, orderedBatches.length)} dari {orderedBatches.length} transaksi
+              Menampilkan {(currentHistoryPage - 1) * PAYMENT_BATCH_HISTORY_PAGE_SIZE + 1}–{Math.min(currentHistoryPage * PAYMENT_BATCH_HISTORY_PAGE_SIZE, filteredBatches.length)} dari {filteredBatches.length} transaksi
             </span>
             <nav aria-label="Pagination riwayat Payment Batch" className="flex items-center gap-1">
               <button

@@ -186,7 +186,7 @@ export const VoucherApprovalView: React.FC<VoucherApprovalViewProps> = ({ paymen
                                 <td className="p-2 text-right font-mono">{money(item.amount)}</td>
                                 <td className="p-2 text-right font-mono">{money(item.vatAmount)}</td>
                                 <td className="p-2 text-right font-mono">{money(item.total)}</td>
-                                <td className="p-2 text-right font-mono">{getPaymentVoucherPphRate(item) > 0 && <span className="block text-[10px] text-rose-600">{getPaymentVoucherPphLabel(getPaymentVoucherPphRate(item))}</span>}{money(item.pph23Amount)}</td>
+                                <td className="p-2 text-right font-mono">{(getPaymentVoucherPphRate(item) > 0 || item.pphManual) && <span className="block text-[10px] text-rose-600">{getPaymentVoucherPphLabel(getPaymentVoucherPphRate(item), item.pphManual)}</span>}{money(item.pph23Amount)}</td>
                                 <td className="p-2 text-right font-mono font-bold">{money(item.paidAmount)}</td>
                               </tr>
                             ))}

@@ -32,6 +32,7 @@ interface AccountingDetailRow {
   total: number;
   pph23: number;
   pphRate?: number;
+  pphManual?: boolean;
   receivAmount: number;
   currency: Currency;
 }
@@ -49,6 +50,7 @@ const getAccountingDetailRows = (source: AccountingInboxItem): AccountingDetailR
       total: item.total,
       pph23: item.pph23Amount,
       pphRate: item.pphRate,
+      pphManual: item.pphManual,
       receivAmount: item.paidAmount,
       currency: item.currency,
     }));
@@ -326,7 +328,7 @@ export const AccountingWorkspace: React.FC<AccountingWorkspaceProps> = ({ paymen
                             <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{formatAmount(item.amount, item.currency)}</td>
                             <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{formatAmount(item.vatAmount, item.currency)}</td>
                             <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{formatAmount(item.total, item.currency)}</td>
-                            <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{item.pphRate ? <span className="mr-1 text-[10px] text-rose-600">{getPaymentVoucherPphLabel(item.pphRate)}</span> : null}{formatAmount(item.pph23Amount, item.currency)}</td>
+                            <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{item.pphManual || item.pphRate ? <span className="mr-1 text-[10px] text-rose-600">{getPaymentVoucherPphLabel(item.pphRate || 0, item.pphManual)}</span> : null}{formatAmount(item.pph23Amount, item.currency)}</td>
                             <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{formatAmount(item.paidAmount, item.currency)}</td>
                           </tr>
                         ))}

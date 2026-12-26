@@ -1184,20 +1184,20 @@ button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid 
 .epda-page-header .bg-slate-950,.fda-page-header .bg-slate-950{background:rgba(8,25,58,.36)!important;border-color:rgba(255,255,255,.17)!important}
 .epda-page-header .bg-slate-900,.fda-page-header .bg-slate-900{background:rgba(8,25,58,.32)!important;border-color:rgba(255,255,255,.18)!important}
 .epda-page-header input{color:#fff!important}
-.maritim-main .epda-page-header h1{color:#172033!important}
-.maritim-main .epda-page-header p{color:#71809a!important}
-.maritim-main .epda-page-header{
+.maritim-main .epda-page-header h1,.maritim-main .fda-page-header h1{color:#172033!important}
+.maritim-main .epda-page-header p,.maritim-main .fda-page-header p{color:#71809a!important}
+.maritim-main .epda-page-header,.maritim-main .fda-page-header{
   background:linear-gradient(145deg,#fff 0%,#f7faff 100%)!important;
   border:1px solid #d9e4f0!important;
   border-radius:16px!important;
   box-shadow:0 8px 24px rgba(27,58,100,.07)!important;
 }
-.epda-page-header::after{display:none}
-.epda-page-header .text-emerald-400{color:#168b5b!important}
-.epda-page-header .text-cyan-300{color:#1769e8!important}
-.epda-page-header .text-slate-400{color:#71809a!important}
-.epda-page-header h1{font-size:28px!important;font-weight:900!important;line-height:1.15!important}
-.epda-page-header p{margin-top:4px;font-size:13px!important;line-height:1.45!important}
+.epda-page-header::after,.fda-page-header::after{display:none}
+.epda-page-header .text-emerald-400,.fda-page-header .text-emerald-400{color:#168b5b!important}
+.epda-page-header .text-cyan-300,.fda-page-header .text-cyan-300{color:#1769e8!important}
+.epda-page-header .text-slate-400,.fda-page-header .text-slate-400{color:#71809a!important}
+.epda-page-header h1,.fda-page-header h1{font-size:28px!important;font-weight:900!important;line-height:1.15!important}
+.epda-page-header p,.fda-page-header p{margin-top:4px;font-size:13px!important;line-height:1.45!important}
 .epda-summary-card{
   position:relative;min-height:76px;overflow:hidden;
   display:flex;flex-direction:column;justify-content:center;gap:6px;

@@ -33,7 +33,7 @@ interface FinanceHistoryRow {
   amount: number;
   vat: number;
   pph23: number;
-  pph23Rate: number | null;
+  pph23Rate: number | 'Manual' | null;
   total: number;
   exchangeRate: number;
   totalInIDR: number | null;
@@ -258,7 +258,7 @@ export const AccountingFinanceHistory: React.FC<AccountingFinanceHistoryProps> =
         amount: number,
         vat: number,
         pph23: number,
-        pph23Rate: number | null,
+        pph23Rate: number | 'Manual' | null,
         total: number,
       ) => result.push({
         id,
@@ -298,7 +298,7 @@ export const AccountingFinanceHistory: React.FC<AccountingFinanceHistoryProps> =
             amount,
             Number(item.vatAmount) || 0,
             pph23Amount,
-            pphRate || null,
+            item.pphManual ? 'Manual' : pphRate || null,
             Number(item.paidAmount) || Math.max(0, Number(item.total) - pph23Amount),
           );
         }
@@ -539,7 +539,7 @@ export const AccountingFinanceHistory: React.FC<AccountingFinanceHistoryProps> =
                     <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{formatAmount(row.amount)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{formatAmount(row.vat)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{formatAmount(row.pph23)}</td>
-                    <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{row.pph23Rate === null ? '-' : new Intl.NumberFormat('id-ID', { style: 'percent', maximumFractionDigits: 2 }).format(row.pph23Rate)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{row.pph23Rate === null ? '-' : row.pph23Rate === 'Manual' ? 'Manual' : new Intl.NumberFormat('id-ID', { style: 'percent', maximumFractionDigits: 2 }).format(row.pph23Rate)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{formatAmount(row.total)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{row.exchangeRate ? formatAmount(row.exchangeRate) : '-'}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{row.totalInIDR === null ? '-' : formatAmount(row.totalInIDR)}</td>

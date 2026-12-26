@@ -186,14 +186,6 @@ try {
             $pdo->commit();
             jsonResponse(['error' => 'Akun tidak aktif. Hubungi administrator.'], 401);
         }
-        if (in_array($user['role'], ['PEKERJA', 'PEKERJA_LGF'], true)) {
-            $employment = $pdo->prepare('SELECT employment_status FROM hr_employee_records WHERE user_id = :id LIMIT 1');
-            $employment->execute(['id' => $user['id']]);
-            if ($employment->fetchColumn() === 'RESIGNED') {
-                $pdo->commit();
-                jsonResponse(['error' => 'Akun pekerja telah dinonaktifkan karena status kerja berakhir.'], 401);
-            }
-        }
         $resetAttempts = $pdo->prepare('UPDATE users SET failed_login_attempts = 0, locked_at = NULL WHERE id = :id');
         $resetAttempts->execute(['id' => $user['id']]);
         recordAuthAudit($user, 'LOGIN', 'User berhasil login dengan biometrik.');
@@ -233,16 +225,6 @@ try {
             $pdo->commit();
             jsonResponse(['error' => 'Akun tidak aktif. Hubungi administrator.'], 401);
         }
-        if (in_array($user['role'], ['PEKERJA', 'PEKERJA_LGF'], true)) {
-            $employment = $pdo->prepare('SELECT employment_status FROM hr_employee_records WHERE user_id = :id LIMIT 1');
-            $employment->execute(['id' => $user['id']]);
-            if ($employment->fetchColumn() === 'RESIGNED') {
-                recordAuthAudit($user, 'LOGIN_REJECTED', 'Login ditolak karena status kerja pekerja telah berakhir.');
-                $pdo->commit();
-                jsonResponse(['error' => 'Akun pekerja telah dinonaktifkan karena status kerja berakhir.'], 401);
-            }
-        }
-
         $passwordMatches = preg_match('/^\d{8}$/', $password)
             && !empty($user['password_hash'])
             && password_verify($password, $user['password_hash']);
@@ -274,6 +256,7 @@ try {
                     ? 'Akun dinonaktifkan otomatis setelah 3 kali gagal login.'
                     : 'Login gagal karena password tidak sesuai.',
             );
+            if ($locked) advanceApplicationStateRevision($pdo);
             $pdo->commit();
             jsonResponse([
                 'error' => $locked

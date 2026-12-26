@@ -166,7 +166,7 @@ export const FinancialHistoryView: React.FC<FinancialHistoryViewProps> = ({ paym
         detail.addRow([
           voucher.voucherNumber || '-', voucher.requestNumber, String(voucher.requestDate).slice(0, 10), voucher.paidAt ? String(voucher.paidAt).slice(0, 10) : '-', voucher.vendorName,
           item.jobNumber, jobCalls.find((job) => job.jobId === item.jobNumber)?.fda?.fdaNo || '-', fpdaNumbers[item.jobNumber] || '-', item.customerName, item.itemService,
-          item.amount, item.vatAmount, item.total, getPaymentVoucherPphRate(item) ? getPaymentVoucherPphLabel(getPaymentVoucherPphRate(item)) : 'Tidak ada', item.pph23Amount, item.paidAmount,
+          item.amount, item.vatAmount, item.total, getPaymentVoucherPphRate(item) || item.pphManual ? getPaymentVoucherPphLabel(getPaymentVoucherPphRate(item), item.pphManual) : 'Tidak ada', item.pph23Amount, item.paidAmount,
         ]);
       });
     });

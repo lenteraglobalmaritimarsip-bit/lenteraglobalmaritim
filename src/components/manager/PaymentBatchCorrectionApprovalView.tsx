@@ -23,9 +23,10 @@ export const PaymentBatchCorrectionApprovalView: React.FC<PaymentBatchCorrection
 
   const requests = useMemo(
     () => paymentBatches.flatMap((batch) => (batch.correctionRequests || [])
-      .filter((correction) => correction.requiredApprovers.some((approver) =>
-        approver.userId === reviewerUserId && approver.role === reviewerRole,
-      ))
+      .filter((correction) => correction.status === 'PENDING'
+        && correction.requiredApprovers.some((approver) =>
+          approver.userId === reviewerUserId && approver.role === reviewerRole,
+        ))
       .map((correction) => ({ batch, correction })))
       .sort((left, right) => right.correction.requestedAt.localeCompare(left.correction.requestedAt)),
     [paymentBatches, reviewerRole, reviewerUserId],
@@ -55,7 +56,7 @@ export const PaymentBatchCorrectionApprovalView: React.FC<PaymentBatchCorrection
         </div>
         <h1 className="mt-1 text-xl font-black text-slate-900">Approval Error Correction</h1>
         <p className="mt-2 text-sm text-slate-600">
-          Tinjau koreksi tanggal cetak dan/atau Bank Charge Payment Batch. Semua pejabat yang ditunjuk pada voucher dalam batch harus menyetujui. Perubahan Bank Charge memperbarui batch yang sama; voucher tetap PAID dan tidak dibuat pembayaran baru.
+          Tinjau koreksi tanggal cetak dan/atau Bank Charge Payment Batch. Approval hanya dapat diberikan oleh Direktur yang dipilih Finance sebagai pejabat pembukuan batch tersebut. Perubahan Bank Charge memperbarui batch yang sama; voucher tetap PAID dan tidak dibuat pembayaran baru.
         </p>
         <div className="mt-3 text-xs font-semibold text-slate-500">Menunggu persetujuan Anda: {pendingRequests.length}</div>
       </section>
@@ -63,7 +64,7 @@ export const PaymentBatchCorrectionApprovalView: React.FC<PaymentBatchCorrection
       {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>}
 
       {requests.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Tidak ada permintaan koreksi yang ditujukan kepada Anda.</div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Tidak ada permintaan koreksi yang menunggu keputusan.</div>
       ) : (
         <div className="space-y-4">
           {requests.map(({ batch, correction }) => {
@@ -93,7 +94,7 @@ export const PaymentBatchCorrectionApprovalView: React.FC<PaymentBatchCorrection
                 </dl>
 
                 <div className="mt-4 border-t border-slate-100 pt-3">
-                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Pejabat yang harus menyetujui</div>
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Pejabat pembukuan yang dipilih Finance</div>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {correction.requiredApprovers.map((approver) => {
                       const decision = correction.decisions.find((entry) => entry.userId === approver.userId);

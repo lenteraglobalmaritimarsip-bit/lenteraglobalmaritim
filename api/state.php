@@ -62,14 +62,6 @@ function normalizedManagerApproval(array $approval): array
     return $normalized;
 }
 
-function stateRevision(array $state): string
-{
-    unset($state['currentRole'], $state['selectedJobId'], $state['auditLogs']);
-    $encoded = json_encode(canonicalizeJsonValue($state), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    if ($encoded === false) throw new RuntimeException('Unable to calculate application state revision');
-    return hash('sha256', $encoded);
-}
-
 function isPaymentVoucherApprovalOnlyChange(array $newVoucher, array $oldVoucher): bool
 {
     foreach (['status', 'managerNote', 'reviewedBy', 'reviewedAt'] as $field) {
@@ -237,10 +229,26 @@ function validatePaymentVoucherApprovalChanges(array $newState, array $oldState,
         }
         $newStateWithoutVoucherApproval = $newState;
         $oldStateWithoutVoucherApproval = $oldState;
+        $newCorrectionRequestsByBatch = [];
+        foreach ($newState['paymentBatches'] ?? [] as $batch) {
+            $batchId = (string) ($batch['id'] ?? '');
+            if ($batchId !== '') $newCorrectionRequestsByBatch[$batchId] = $batch['correctionRequests'] ?? [];
+        }
+        $oldCorrectionRequestsByBatch = [];
+        foreach ($oldState['paymentBatches'] ?? [] as $batch) {
+            $batchId = (string) ($batch['id'] ?? '');
+            if ($batchId !== '') $oldCorrectionRequestsByBatch[$batchId] = $batch['correctionRequests'] ?? [];
+        }
+        $paymentBatchCorrectionsChanged = !sameJsonValue($newCorrectionRequestsByBatch, $oldCorrectionRequestsByBatch);
+        if ($paymentBatchCorrectionsChanged) {
+            unset($newStateWithoutVoucherApproval['paymentBatches'], $oldStateWithoutVoucherApproval['paymentBatches']);
+        }
         foreach (['paymentVouchers', 'auditLogs', 'currentRole', 'selectedJobId'] as $key) {
             unset($newStateWithoutVoucherApproval[$key], $oldStateWithoutVoucherApproval[$key]);
         }
-        if (json_encode($newStateWithoutVoucherApproval) !== json_encode($oldStateWithoutVoucherApproval) || !$approvalChanged) {
+        if (!sameJsonValue($newStateWithoutVoucherApproval, $oldStateWithoutVoucherApproval)
+            || (!$approvalChanged && !$paymentBatchCorrectionsChanged)
+            || ($approvalChanged && $paymentBatchCorrectionsChanged)) {
             return 'Akun Direktur hanya dapat menyimpan keputusan approval voucher.';
         }
         $oldAuditLogs = [];
@@ -362,8 +370,34 @@ function validatePaymentVoucherBankCurrencies(array $newState, array $oldState):
     return null;
 }
 
-function paymentBatchCorrectionTargets(array $batch, array $vouchers, array $users): ?array
+function paymentBatchCorrectionTargets(
+    array $batch,
+    array $vouchers,
+    array $users,
+    ?array $requestedTargets = null,
+    bool $useAccountingSigner = false,
+): ?array
 {
+    if ($useAccountingSigner) {
+        $signerName = trim((string) ($batch['accountingSignerName'] ?? ''));
+        $signerUserId = trim((string) ($batch['accountingSignerUserId'] ?? ''));
+        if (!is_array($requestedTargets) || count($requestedTargets) !== 1 || $signerName === '') return null;
+        $requestedTarget = array_values($requestedTargets)[0];
+        if (!is_array($requestedTarget)) return null;
+        $userId = trim((string) ($requestedTarget['userId'] ?? ''));
+        $user = $users[$userId] ?? null;
+        $role = trim((string) ($requestedTarget['role'] ?? ''));
+        $name = trim((string) ($requestedTarget['name'] ?? ''));
+        if ($userId === '' || ($signerUserId !== '' && $userId !== $signerUserId)
+            || $role !== 'DIRECTOR' || $name !== $signerName
+            || $user === null || ($user['status'] ?? '') !== 'ACTIVE'
+            || ($user['role'] ?? '') !== 'DIRECTOR'
+            || trim((string) ($user['name'] ?? '')) !== $signerName) {
+            return null;
+        }
+        return [['userId' => $userId, 'role' => 'DIRECTOR', 'name' => $name]];
+    }
+
     $targets = [];
     foreach ($batch['allocations'] ?? [] as $allocation) {
         $voucherId = (string) ($allocation['voucherId'] ?? '');
@@ -454,15 +488,15 @@ function validatePaymentBatchCorrections(array $newState, array $oldState, array
             return 'Terapkan migration koreksi Payment Batch dan bank charge exchange rate sebelum menggunakan koreksi.';
         }
         if (count($newRequests) < count($oldRequests)) return 'Riwayat koreksi Payment Batch tidak dapat dihapus.';
-        foreach ($oldRequests as $index => $oldCorrection) {
-            if (!isset($newRequests[$index]) || !sameJsonValue($oldCorrection, $newRequests[$index])) {
-                return 'Riwayat koreksi Payment Batch yang sudah tersimpan tidak dapat diubah.';
-            }
-        }
 
         $isNewRequest = count($newRequests) === count($oldRequests) + 1
             && ($actor['role'] ?? '') === 'FINANCE';
         if ($isNewRequest) {
+            foreach ($oldRequests as $index => $oldCorrection) {
+                if (!isset($newRequests[$index]) || !sameJsonValue($oldCorrection, $newRequests[$index])) {
+                    return 'Riwayat koreksi Payment Batch yang sudah tersimpan tidak dapat diubah.';
+                }
+            }
             foreach ($oldRequests as $existingCorrection) {
                 if (($existingCorrection['status'] ?? '') === 'PENDING') {
                     return 'Selesaikan atau tunggu keputusan koreksi sebelumnya sebelum mengajukan koreksi baru.';
@@ -477,10 +511,12 @@ function validatePaymentBatchCorrections(array $newState, array $oldState, array
             if ($correctionId === '' || isset($knownCorrectionIds[$correctionId])) return 'ID koreksi Payment Batch tidak valid atau sudah digunakan.';
             $knownCorrectionIds[$correctionId] = true;
             $correctedPrintDate = trim((string) ($correction['correctedPrintDate'] ?? ''));
+            if ($correctedPrintDate !== '' && !validPaymentBatchCorrectionDate($correctedPrintDate)) {
+                return 'Tanggal koreksi dokumen tidak valid.';
+            }
             if ($correctedPrintDate !== ''
-                && (!validPaymentBatchCorrectionDate($correctedPrintDate)
-                    || $correctedPrintDate === paymentBatchCorrectionPrintDate($oldRequests, (string) ($oldBatch['paymentDate'] ?? '')))) {
-                return 'Tanggal koreksi dokumen harus valid dan berbeda dari tanggal cetak yang berlaku.';
+                && $correctedPrintDate === paymentBatchCorrectionPrintDate($oldRequests, (string) ($oldBatch['paymentDate'] ?? ''))) {
+                $correctedPrintDate = '';
             }
             $hasBankChargeCorrection = array_key_exists('correctedBankCharge', $correction);
             $correctedBankCharge = $hasBankChargeCorrection ? $correction['correctedBankCharge'] : null;
@@ -537,9 +573,17 @@ function validatePaymentBatchCorrections(array $newState, array $oldState, array
                     return 'Koreksi hanya tersedia untuk batch yang seluruh vouchernya tetap berstatus PAID.';
                 }
             }
-            $targets = paymentBatchCorrectionTargets($oldBatch, $vouchers, $users);
+            $targets = paymentBatchCorrectionTargets(
+                $oldBatch,
+                $vouchers,
+                $users,
+                is_array($correction['requiredApprovers'] ?? null) ? $correction['requiredApprovers'] : null,
+                ($correction['approvalPolicy'] ?? '') === 'ACCOUNTING_SIGNER',
+            );
             if ($targets === null || !sameJsonValue($targets, $correction['requiredApprovers'] ?? null)) {
-                return 'Pejabat approval koreksi harus sesuai dengan approver yang ditunjuk pada setiap voucher.';
+                return ($correction['approvalPolicy'] ?? '') === 'ACCOUNTING_SIGNER'
+                    ? 'Approval koreksi harus ditujukan kepada Direktur pembukuan yang dipilih Finance pada batch.'
+                    : 'Pejabat approval koreksi harus sesuai dengan approver yang ditunjuk pada setiap voucher.';
             }
             continue;
         }
@@ -562,9 +606,17 @@ function validatePaymentBatchCorrections(array $newState, array $oldState, array
             || ($correction['id'] ?? '') !== ($oldCorrection['id'] ?? '')) {
             return 'Koreksi ini tidak lagi menunggu approval.';
         }
-        $targets = paymentBatchCorrectionTargets($oldBatch, $vouchers, $users);
+        $targets = paymentBatchCorrectionTargets(
+            $oldBatch,
+            $vouchers,
+            $users,
+            is_array($oldCorrection['requiredApprovers'] ?? null) ? $oldCorrection['requiredApprovers'] : null,
+            ($oldCorrection['approvalPolicy'] ?? '') === 'ACCOUNTING_SIGNER',
+        );
         if ($targets === null || !sameJsonValue($targets, $oldCorrection['requiredApprovers'] ?? null)) {
-            return 'Daftar pejabat approval koreksi tidak sesuai dengan voucher batch.';
+            return ($oldCorrection['approvalPolicy'] ?? '') === 'ACCOUNTING_SIGNER'
+                ? 'Daftar approver koreksi tidak sesuai dengan pejabat pembukuan batch.'
+                : 'Daftar pejabat approval koreksi tidak sesuai dengan voucher batch.';
         }
         $oldDecisions = $oldCorrection['decisions'] ?? [];
         $newDecisions = $correction['decisions'] ?? [];
@@ -933,7 +985,7 @@ function validateUserBranches(array $newState, array $oldState): ?string
         $branchChanged = $oldUser === null
             || branchNameKey((string) ($oldUser['branch'] ?? '')) !== branchNameKey($branchCode)
             || branchIdKey((string) ($oldUser['branchId'] ?? '')) !== branchIdKey($branchId);
-        if ($branchCode === '' && in_array(($user['role'] ?? ''), ['ADMIN', 'ACCOUNTING', 'DIRECTOR', 'HR_ADMINISTRASI', 'HR_ADMINISTRASI_LGF'], true)) continue;
+        if ($branchCode === '' && in_array(($user['role'] ?? ''), ['ADMIN', 'ACCOUNTING', 'DIRECTOR'], true)) continue;
         if ($branchId === '') $branchId = branchIdFromValue($branchCode) ?? '';
         if ($branchId !== '' && !validBranchSelection($branchId, $branchCode)) {
             return 'Pilih branch aktif yang valid dari master branch untuk user.';
@@ -1461,20 +1513,34 @@ function applyNonAdminMasterData(array &$state, array $before, string $role): vo
 try {
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
         $actor = requireAuthenticatedUser();
-        if (in_array($actor['role'] ?? '', ['HR_ADMINISTRASI', 'PEKERJA', 'HR_ADMINISTRASI_LGF', 'PEKERJA_LGF'], true)) {
-            jsonResponse(['error' => 'Role HR dan Pekerja menggunakan workspace administrasi khusus.'], 403);
+        if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $revision = applicationStateRevision($pdo);
+            $requestedRevision = trim((string) ($_SERVER['HTTP_X_APP_REVISION'] ?? ''));
+            if ($requestedRevision !== '' && hash_equals($requestedRevision, $revision)) {
+                $pdo->commit();
+                jsonResponse([
+                    'state' => null,
+                    'initialized' => true,
+                    'revision' => $revision,
+                    'notModified' => true,
+                ]);
+            }
+            $state = loadAppState();
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $error;
         }
-        $state = loadAppState();
         $initialized = !empty($state['ports']) || !empty($state['customers']) || !empty($state['vessels']);
-        jsonResponse(['state' => $state, 'initialized' => $initialized, 'revision' => stateRevision($state)]);
+        jsonResponse(['state' => $state, 'initialized' => $initialized, 'revision' => $revision]);
     }
 
     requireMethod('PUT');
     $actor = requireAuthenticatedUser();
     $isJktFinanceBypass = isJktFinanceActor($actor);
-    if (in_array($actor['role'] ?? '', ['HR_ADMINISTRASI', 'PEKERJA', 'HR_ADMINISTRASI_LGF', 'PEKERJA_LGF'], true)) {
-        jsonResponse(['error' => 'Role HR dan Pekerja tidak dapat mengubah state operasional.'], 403);
-    }
     requireCsrfToken();
     $body = requestJson();
     $state = $body['state'] ?? null;
@@ -1544,55 +1610,6 @@ try {
     $lock = $pdo->query("SELECT GET_LOCK('maritimport_app_state', 10)")->fetchColumn();
     if ((int) $lock !== 1) jsonResponse(['error' => 'Could not lock application state for saving'], 503);
     $before = loadAppState();
-    $incomingUsersById = [];
-    foreach ($state['users'] ?? [] as $incomingUser) {
-        $incomingUsersById[(string) ($incomingUser['id'] ?? '')] = $incomingUser;
-    }
-    $workersLosingRole = [];
-    $workersChangingCompany = [];
-    foreach ($before['users'] ?? [] as $existingUser) {
-        if (!in_array(($existingUser['role'] ?? ''), ['PEKERJA', 'PEKERJA_LGF'], true)) continue;
-        $incomingUser = $incomingUsersById[(string) ($existingUser['id'] ?? '')] ?? null;
-        if ($incomingUser === null || !in_array(($incomingUser['role'] ?? ''), ['PEKERJA', 'PEKERJA_LGF'], true)) {
-            $workersLosingRole[] = (string) $existingUser['id'];
-        } elseif (($existingUser['role'] ?? '') !== ($incomingUser['role'] ?? '')) {
-            $workersChangingCompany[] = (string) $existingUser['id'];
-        }
-    }
-    if ($workersChangingCompany) {
-        $hasHrHistory = false;
-        foreach (['hr_employee_records', 'hr_employee_documents', 'hr_attendance', 'hr_leave_requests', 'hr_profile_change_requests', 'hr_employee_history'] as $table) {
-            if (tableColumns($pdo, $table) === null) continue;
-            $marks = implode(', ', array_fill(0, count($workersChangingCompany), '?'));
-            $query = $pdo->prepare("SELECT 1 FROM `{$table}` WHERE user_id IN ({$marks}) LIMIT 1");
-            $query->execute($workersChangingCompany);
-            if ($query->fetchColumn()) {
-                $hasHrHistory = true;
-                break;
-            }
-        }
-        if ($hasHrHistory) {
-            $pdo->query("SELECT RELEASE_LOCK('maritimport_app_state')");
-            jsonResponse(['error' => 'Role PEKERJA dan PEKERJA LGF tidak dapat dipertukarkan setelah data HR dibuat agar data kedua perusahaan tetap terpisah.'], 409);
-        }
-    }
-    if ($workersLosingRole) {
-        $hasHrHistory = false;
-        foreach (['hr_employee_records', 'hr_employee_documents', 'hr_attendance', 'hr_leave_requests', 'hr_profile_change_requests', 'hr_employee_history'] as $table) {
-            if (tableColumns($pdo, $table) === null) continue;
-            $marks = implode(', ', array_fill(0, count($workersLosingRole), '?'));
-            $query = $pdo->prepare("SELECT 1 FROM `{$table}` WHERE user_id IN ({$marks}) LIMIT 1");
-            $query->execute($workersLosingRole);
-            if ($query->fetchColumn()) {
-                $hasHrHistory = true;
-                break;
-            }
-        }
-        if ($hasHrHistory) {
-            $pdo->query("SELECT RELEASE_LOCK('maritimport_app_state')");
-            jsonResponse(['error' => 'Akun pekerja yang memiliki administrasi HR tidak dapat dihapus atau diganti role. Nonaktifkan akun atau ubah status kerja menjadi resign agar riwayat tetap utuh.'], 409);
-        }
-    }
     $approvalTargetError = validatePaymentVoucherApprovalTargets($state, $before, $actor);
     if ($approvalTargetError !== null) {
         $pdo->query("SELECT RELEASE_LOCK('maritimport_app_state')");
@@ -1812,7 +1829,7 @@ try {
             jsonResponse(['error' => 'Payment proof can only be attached to a paid voucher'], 403);
         }
     }
-    $currentRevision = stateRevision($before);
+    $currentRevision = applicationStateRevision($pdo);
     if (!hash_equals($currentRevision, $revision)) {
         $pdo->query("SELECT RELEASE_LOCK('maritimport_app_state')");
         jsonResponse([
@@ -2135,10 +2152,73 @@ try {
                 && ($oldJob['fda']['approvalStatus'] ?? '') !== 'SUBMITTED') {
                 jsonResponse(['error' => 'FDA must be submitted before manager approval'], 403);
             }
-            if ($actor['role'] === 'FDA'
-                && ($oldJob['managerApproval']['status'] ?? '') !== 'APPROVED'
-                && !sameJsonValue($oldJob, $newJob)) {
-                jsonResponse(['error' => 'Manager approval is required before FDA changes'], 403);
+            if ($actor['role'] === 'FDA') {
+                $oldFda = is_array($oldJob['fda'] ?? null) ? $oldJob['fda'] : [];
+                $newFda = is_array($newJob['fda'] ?? null) ? $newJob['fda'] : [];
+                $oldFdaStatus = (string) ($oldFda['approvalStatus'] ?? 'DRAFT');
+                $isFdaLocked = in_array($oldFdaStatus, ['SUBMITTED', 'APPROVED'], true)
+                    || !empty($oldFda['fdaApproved'])
+                    || ($oldJob['currentStage'] ?? '') === 'CLOSED'
+                    || ($oldJob['status'] ?? '') === 'CLOSED'
+                    || !empty($oldJob['closing']['isClosed']);
+                if ($isFdaLocked && !sameJsonValue($oldJob, $newJob)) {
+                    jsonResponse(['error' => 'FDA yang sudah dikirim, disetujui, atau ditutup tidak dapat diubah'], 403);
+                }
+
+                if (($oldJob['managerApproval']['status'] ?? '') !== 'APPROVED'
+                    && !sameJsonValue($oldJob, $newJob)) {
+                    $editableJobFields = ['fda', 'fdaItems', 'principalInvoice', 'currentStage', 'updatedAt'];
+                    foreach (array_unique(array_merge(array_keys($oldJob), array_keys($newJob))) as $key) {
+                        if (!in_array($key, $editableJobFields, true)
+                            && !sameJsonValue($oldJob[$key] ?? null, $newJob[$key] ?? null)) {
+                            jsonResponse(['error' => 'Sebelum Manager Approval, FDA hanya dapat mengubah item biaya dan data persiapan FDA'], 403);
+                        }
+                    }
+                    if (($newJob['currentStage'] ?? '') !== ($oldJob['currentStage'] ?? '')
+                        && ($newJob['currentStage'] ?? '') !== 'FDA') {
+                        jsonResponse(['error' => 'FDA hanya dapat memindahkan tahap Job ke FDA'], 403);
+                    }
+
+                    $editableFdaFields = [
+                        'currency',
+                        'exchangeRateUSDToIDR',
+                        'eta',
+                        'etd',
+                        'etaRemarks',
+                        'etdRemarks',
+                        'pph23Applied',
+                        'globalVatApplied',
+                        'discountAmount',
+                        'pdfFileName',
+                        'pdfDataUrl',
+                    ];
+                    foreach (array_unique(array_merge(array_keys($oldFda), array_keys($newFda))) as $field) {
+                        if (!in_array($field, $editableFdaFields, true)
+                            && !sameJsonValue($oldFda[$field] ?? null, $newFda[$field] ?? null)) {
+                            jsonResponse(['error' => 'Data approval atau invoice FDA belum dapat diubah sebelum Manager Approval'], 403);
+                        }
+                    }
+
+                    $oldInvoice = is_array($oldJob['principalInvoice'] ?? null) ? $oldJob['principalInvoice'] : [];
+                    $newInvoice = is_array($newJob['principalInvoice'] ?? null) ? $newJob['principalInvoice'] : [];
+                    $settlementFields = [
+                        'advanceDeductedUSD',
+                        'advanceDeductedIDR',
+                        'balanceDueUSD',
+                        'balanceDueIDR',
+                        'status',
+                    ];
+                    foreach (array_unique(array_merge(array_keys($oldInvoice), array_keys($newInvoice))) as $field) {
+                        if (!in_array($field, $settlementFields, true)
+                            && !sameJsonValue($oldInvoice[$field] ?? null, $newInvoice[$field] ?? null)) {
+                            jsonResponse(['error' => 'Invoice principal hanya dapat diperbarui melalui proses FDA yang sah'], 403);
+                        }
+                    }
+                    if (($oldInvoice['status'] ?? null) !== ($newInvoice['status'] ?? null)
+                        && ($newInvoice['status'] ?? null) !== 'ISSUED') {
+                        jsonResponse(['error' => 'Status invoice principal tidak dapat diubah sebelum FDA dikirim'], 403);
+                    }
+                }
             }
             if (!sameJsonValue($oldJob, $newJob)) $changedJobIds[] = $jobId;
         }
@@ -2282,9 +2362,7 @@ try {
         $state['auditLogs'] ?? [],
     );
 
-    replaceAppState($state);
-    $savedState = loadAppState();
-    $savedRevision = stateRevision($savedState);
+    $savedRevision = replaceAppState($state);
     $pdo->query("SELECT RELEASE_LOCK('maritimport_app_state')");
     jsonResponse(['ok' => true, 'revision' => $savedRevision]);
 } catch (DatabaseSchemaException $error) {

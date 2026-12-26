@@ -18,6 +18,7 @@ CREATE TABLE payment_batches (
   paid_at DATETIME(3) NOT NULL,
   paid_by VARCHAR(200) NOT NULL,
   accounting_signer_name VARCHAR(200) NOT NULL,
+  accounting_signer_user_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin,
   bank_transfer_reference VARCHAR(150) NOT NULL DEFAULT '',
   payment_proof_name VARCHAR(255) NOT NULL DEFAULT '',
   payment_proof_data_url LONGTEXT,

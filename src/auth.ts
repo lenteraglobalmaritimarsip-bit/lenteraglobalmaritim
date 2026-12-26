@@ -13,10 +13,6 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   FINANCE: 'Finance & Accounting',
   ACCOUNTING: 'Accounting',
   DIRECTOR: 'Direktur',
-  HR_ADMINISTRASI: 'HR Administrasi',
-  PEKERJA: 'Pekerja',
-  HR_ADMINISTRASI_LGF: 'HR Administrasi LGF',
-  PEKERJA_LGF: 'Pekerja LGF',
 };
 
 export function initials(name: string): string {

@@ -224,17 +224,17 @@ export const createPdaPreviewHtml = (
     .brand-wrap{display:inline-flex;align-items:center;gap:18px;text-align:left;min-height:78px}
     .logo{width:96px;height:72px;object-fit:contain}
     .brand{font-weight:700;font-size:23px;line-height:1.15;color:#3562a8}
-    .tag{color:#555;font-size:15px;font-weight:600;margin-top:7px}
-    h2{text-align:center;background:#214f84;color:white;padding:7px;font-size:14px;margin:8px 0 12px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .tag{color:#555;font-size:12px;font-weight:600;margin-top:7px}
+    h2{text-align:center;background:#214f84;color:white;padding:7px;font-size:12px;margin:8px 0 12px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 22px;margin-bottom:12px}
     .meta-col{display:flex;flex-direction:column;gap:4px;min-width:0}
-    .meta-row{display:grid;grid-template-columns:minmax(78px,92px) 6px minmax(0,1fr);column-gap:3px;line-height:1.35;min-width:0}
+    .meta-row{display:grid;grid-template-columns:minmax(78px,92px) 6px minmax(0,1fr);column-gap:3px;line-height:1.35;min-width:0;font-size:9px}
     .label{font-weight:700}.colon{text-align:center}
     table{width:100%;border-collapse:collapse;table-layout:fixed}
-    th,td{border:1px solid #9ca3af;padding:5px 6px;vertical-align:top}
+    th,td{border:1px solid #9ca3af;padding:5px 6px;vertical-align:top;font-size:9px;white-space:nowrap}
     th{background:#dbe8f2;text-align:center;font-weight:700}thead th:nth-child(2){text-align:center}
-    th:nth-child(1){width:5%}th:nth-child(2){width:30%}th:nth-child(3){width:7%}
-    th:nth-child(4){width:8%}th:nth-child(5){width:13%}th:nth-child(6){width:15%}th:nth-child(7){width:22%}
+    th:nth-child(1){width:5%}th:nth-child(2){width:38%}th:nth-child(3){width:5%}
+    th:nth-child(4){width:6%}th:nth-child(5){width:10%}th:nth-child(6){width:13%}th:nth-child(7){width:23%}
     .number{text-align:center}.amount{text-align:right;white-space:nowrap}
     .category td{background:#214f84;color:#fff;font-weight:700;text-transform:uppercase;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .total{font-weight:700}.total td:first-child,.subtotal td:first-child{text-align:right}.subtotal{background:#dbe8f2;font-weight:700}
@@ -641,58 +641,62 @@ export const CrewPDAView: React.FC<CrewPDAViewProps> = ({ job, vessels, users = 
   const fpdaAdvancePayment = documentPdaType === 'FDA' ? getFpdaAdvancePayment(job, currency) : 0;
 
   return (
-    <div className="space-y-4 epda-form-root">
+    <div className="space-y-6 epda-form-root">
       {draftError && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
           <span>{draftError}</span>
           <button type="button" onClick={() => setDraftLoadAttempt((attempt) => attempt + 1)} className="rounded-lg border border-rose-300/40 px-3 py-1.5 text-xs font-bold hover:bg-rose-500/20">Muat Ulang PDA</button>
         </div>
       )}
-      {job?.voidedAt && <div role="status" className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900"><X className="mt-0.5 h-4 w-4 shrink-0" /><div><b>JOB Call Dibatalkan.</b><div className="mt-1">Form PDA terkunci dan tidak dapat diedit atau dikirim.</div></div></div>}
-      {!job?.voidedAt && approvalStatus === 'SUBMITTED' && <div role="status" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /><div><b>PDA sudah dikirim ke Manager OPS.</b><div className="mt-1">Menunggu review Manager OPS. PDA terkunci sampai Manager menyetujui atau mengembalikannya untuk revisi.</div></div></div>}
-      {!job?.voidedAt && approvalStatus === 'APPROVED' && <div role="status" className="flex items-start gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-800"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /><div><b>PDA telah disetujui Manager OPS.</b><div className="mt-1">PDA hanya dapat dilihat dan tidak dapat diedit atau dikirim ulang.</div></div></div>}
-      {!job?.voidedAt && approvalStatus === 'REVISION_REQUIRED' && <div role="status" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800"><X className="mt-0.5 h-4 w-4 shrink-0" /><div><b>PDA dikembalikan untuk revisi.</b>{reviewNotes && <div className="mt-1">Catatan Manager: {reviewNotes}</div>}</div></div>}
-      <div className="epda-page-header flex flex-col justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 shadow-xl sm:flex-row sm:items-center">
+      <div className="epda-page-header flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-xl sm:flex-row sm:items-center">
         <div>
-          <div className="flex flex-nowrap items-center gap-2 whitespace-nowrap text-xs font-mono font-bold uppercase tracking-wider text-emerald-400">
+          <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-emerald-400">
             <FileSpreadsheet className="h-4 w-4 shrink-0" />
-            <span className="shrink-0">{pdaType} / PDA</span>
-            <span className="shrink-0 text-cyan-300">• JOB ID: {job.jobId}</span>
+            <span className="shrink-0">{documentPdaType === 'FDA' ? 'Operator / FPDA' : 'Sales / PDA Crew'}</span>
+            <span className="text-cyan-300">• JOB ID: {job.jobId}</span>
           </div>
           <h1 className="mt-1 text-2xl font-black text-white">Create {documentLabel}</h1>
           <p className="text-xs text-slate-400">Port Disbursement Account untuk kebutuhan Crew Change</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-          <div className="account-toolbar-panel account-currency-switch flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 p-1.5">
-            <button type="button" disabled={!canEditPda} onClick={() => setCurrency('IDR')} className={`account-currency-button h-10 rounded-lg px-4 text-sm font-bold disabled:cursor-wait disabled:opacity-50 ${currency === 'IDR' ? 'bg-emerald-600 text-white' : 'text-slate-500'}`}>IDR (Rp)</button>
-            <button type="button" disabled={!canEditPda} onClick={() => setCurrency('USD')} className={`account-currency-button h-10 rounded-lg px-4 text-sm font-bold disabled:cursor-wait disabled:opacity-50 ${currency === 'USD' ? 'bg-emerald-600 text-white' : 'text-slate-500'}`}>USD ($)</button>
-          </div>
-          <label className="account-toolbar-panel account-rate-control flex h-12 items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 text-sm text-slate-300">
-            <span>Kurs USD{currency === 'USD' && <span className="ml-1 text-rose-500">*</span>}</span>
-            <FormattedNumberInput min={1} maximumFractionDigits={4} disabled={!canEditPda} value={exchangeRate || ''} placeholder="Masukkan kurs" onValueChange={(value) => setExchangeRate(Number(value) || 0)} className="account-rate-input h-8 w-24 rounded-lg border border-slate-700 bg-slate-900 px-2 text-right text-sm text-white disabled:opacity-50" />
-          </label>
-          {currency === 'USD' && exchangeRate <= 0 && canEditPda && <span className="w-full text-right text-[10px] font-semibold text-rose-400">Kurs USD wajib diisi sebelum tambah item.</span>}
-          {job?.voidedAt ? (
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-800"><X className="h-4 w-4" />JOB Call Dibatalkan</span>
-          ) : approvalStatus === 'SUBMITTED' ? (
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-800"><CheckCircle2 className="h-4 w-4" />MENUNGGU APPROVAL MANAGER OPS</span>
-          ) : approvalStatus === 'APPROVED' ? (
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-100 px-3.5 py-2 text-xs font-bold text-blue-700"><CheckCircle2 className="h-4 w-4" />DISETUJUI MANAGER OPS</span>
-          ) : (
-            <button type="button" title={submitButtonTitle || undefined} disabled={!canEditPda || draftStatus === 'saving' || !!editingItemId || items.length === 0 || (currency === 'USD' && exchangeRate <= 0)} onClick={() => void handleSubmitPda()} className="account-submit-button flex h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
-              <Send className="h-5 w-5" /> {isSubmittingPda ? 'Mengirim...' : approvalStatus === 'REVISION_REQUIRED' ? 'Kirim Ulang ke Manager OPS' : 'Kirim ke Manager OPS'}
+        <div className="flex flex-col gap-2 sm:items-end">
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <div className="account-toolbar-panel account-currency-switch flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 p-1.5">
+              <button type="button" disabled={!canEditPda} onClick={() => setCurrency('IDR')} className={`account-currency-button h-10 rounded-lg px-4 text-sm font-bold disabled:cursor-wait disabled:opacity-50 ${currency === 'IDR' ? 'bg-emerald-600 text-white' : 'text-slate-500'}`}>IDR (Rp)</button>
+              <button type="button" disabled={!canEditPda} onClick={() => setCurrency('USD')} className={`account-currency-button h-10 rounded-lg px-4 text-sm font-bold disabled:cursor-wait disabled:opacity-50 ${currency === 'USD' ? 'bg-emerald-600 text-white' : 'text-slate-500'}`}>USD ($)</button>
+            </div>
+            <label className="account-toolbar-panel account-rate-control flex h-12 items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 text-sm text-slate-300">
+              <span>Kurs USD{currency === 'USD' && <span className="ml-1 text-rose-500">*</span>}</span>
+              <FormattedNumberInput min={1} maximumFractionDigits={4} disabled={!canEditPda} value={exchangeRate || ''} placeholder="Masukkan kurs" onValueChange={(value) => setExchangeRate(Number(value) || 0)} className="account-rate-input h-8 w-24 rounded-lg border border-slate-700 bg-slate-900 px-2 text-right text-sm text-white disabled:opacity-50" />
+            </label>
+            {job?.voidedAt ? (
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-800"><X className="h-4 w-4" />JOB Call Dibatalkan</span>
+            ) : approvalStatus === 'SUBMITTED' ? (
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-800"><CheckCircle2 className="h-4 w-4" />MENUNGGU APPROVAL MANAGER OPS</span>
+            ) : approvalStatus === 'APPROVED' ? (
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-100 px-3.5 py-2 text-xs font-bold text-blue-700"><CheckCircle2 className="h-4 w-4" />DISETUJUI MANAGER OPS</span>
+            ) : (
+              <button type="button" title={submitButtonTitle || undefined} disabled={!canEditPda || draftStatus === 'saving' || !!editingItemId || items.length === 0 || (currency === 'USD' && exchangeRate <= 0)} onClick={() => void handleSubmitPda()} className="account-submit-button flex h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
+                <Send className="h-5 w-5" /> {isSubmittingPda ? 'Mengirim...' : approvalStatus === 'REVISION_REQUIRED' ? 'Kirim Ulang ke Manager OPS' : 'Kirim ke Manager OPS'}
+              </button>
+            )}
+            <button type="button" onClick={onBack} className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800">
+              <ArrowLeft className="h-4 w-4" /> Kembali ke Quotes
             </button>
-          )}
+          </div>
           {approvalStatus !== 'SUBMITTED' && approvalStatus !== 'APPROVED' && submitDisabledReason && (
-            <span role="status" className="w-full text-right text-xs text-amber-300">{submitDisabledReason}</span>
+            <span role="status" className="w-full text-right text-[10px] font-semibold text-rose-500">
+              {submitDisabledReason}
+            </span>
           )}
-          <button type="button" onClick={onBack} className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800">
-            <ArrowLeft className="h-4 w-4" /> Kembali ke Quotes
-          </button>
         </div>
       </div>
 
-      <div className={`epda-summary-grid grid grid-cols-1 gap-3 ${documentPdaType === 'FDA' ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}>
+      {job?.voidedAt && <div role="status" className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900"><X className="mt-0.5 h-4 w-4 shrink-0" /><div><b>JOB Call Dibatalkan.</b><div className="mt-1">Form PDA terkunci dan tidak dapat diedit atau dikirim.</div></div></div>}
+      {!job?.voidedAt && approvalStatus === 'SUBMITTED' && <div role="status" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /><div><b>PDA sudah dikirim ke Manager OPS.</b><div className="mt-1">Menunggu review Manager OPS. PDA terkunci sampai Manager menyetujui atau mengembalikannya untuk revisi.</div></div></div>}
+      {!job?.voidedAt && approvalStatus === 'APPROVED' && <div role="status" className="flex items-start gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-800"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /><div><b>PDA telah disetujui Manager OPS.</b><div className="mt-1">PDA hanya dapat dilihat dan tidak dapat diedit atau dikirim ulang.</div></div></div>}
+      {!job?.voidedAt && approvalStatus === 'REVISION_REQUIRED' && <div role="status" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800"><X className="mt-0.5 h-4 w-4 shrink-0" /><div><b>PDA dikembalikan untuk revisi.</b>{reviewNotes && <div className="mt-1">Catatan Manager: {reviewNotes}</div>}</div></div>}
+
+      <div className={`epda-summary-grid grid grid-cols-1 gap-4 ${documentPdaType === 'FDA' ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}>
         {documentPdaType === 'FDA' && <div className="epda-summary-card rounded-2xl border border-slate-800 bg-slate-900 p-4"><span className="text-xs font-bold uppercase text-slate-400">No. FPDA</span><b className="mt-1 block font-mono text-cyan-300">{pdaNo || (draftStatus === 'error' ? 'Gagal dimuat' : 'Memuat nomor...')}</b></div>}
         <div className="epda-summary-card rounded-2xl border border-slate-800 bg-slate-900 p-4"><span className="text-xs font-bold uppercase text-slate-400">No. PDA</span><b className="mt-1 block font-mono text-cyan-300">{documentPdaType === 'FDA' ? salesPdaNo || 'Belum tersedia' : pdaNo || (draftStatus === 'error' ? 'Gagal dimuat' : 'Memuat nomor...')}</b>{documentPdaType !== 'FDA' && <span className="mt-1 block text-[10px] text-slate-500">{draftStatus === 'loading' ? 'Memuat draft...' : draftStatus === 'saving' ? 'Menyimpan otomatis...' : draftStatus === 'saved' ? 'Tersimpan otomatis' : 'Belum tersimpan'}</span>}</div>
         <div className="epda-summary-card rounded-2xl border border-slate-800 bg-slate-900 p-4"><span className="text-xs font-bold uppercase text-slate-400">Principal / Vessel</span><b className="mt-1 block text-white">{job.customerName} • {job.vesselName}</b></div>

@@ -14,10 +14,11 @@ export const getPaymentVoucherVatLabel = (rate: number): string =>
   PAYMENT_VOUCHER_VAT_RATES.find((option) => option.value === rate)?.label
   ?? `${(rate * 100).toLocaleString('id-ID')}%`;
 
-export const getPaymentVoucherPphRate = (item: Pick<PaymentVoucherItem, 'pphRate' | 'pph23Applied'>): number =>
-  item.pphRate ?? (item.pph23Applied ? 0.02 : 0);
+export const getPaymentVoucherPphRate = (item: Pick<PaymentVoucherItem, 'pphRate' | 'pph23Applied' | 'pphManual'>): number =>
+  item.pphManual ? 0 : item.pphRate ?? (item.pph23Applied ? 0.02 : 0);
 
-export const getPaymentVoucherPphLabel = (rate: number): string => {
+export const getPaymentVoucherPphLabel = (rate: number, pphManual = false): string => {
+  if (pphManual) return 'PPh Manual';
   if (rate === 0.02) return 'PPh 2%';
   if (rate === 0.025) return 'PPh 2,5%';
   if (rate === 0.1) return 'PPh 10%';

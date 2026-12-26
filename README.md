@@ -6,6 +6,8 @@ Portal kerja Shipping Agency berbasis React + TypeScript + Vite.
 
 START → SALES / INQUIRY → QUOTATION (EPDA) → MANAGER APPROVAL → OPERATIONS / FDA → PRINCIPAL INVOICE → CLOSING
 
+Tim FDA dapat menyiapkan dan mengubah item biaya saat FDA masih Open, termasuk sebelum Manager Approval disetujui. Item biaya manual ditampilkan sebagai baris tersendiri pada hasil FDA; item yang berasal dari EPDA tetap ditautkan tanpa duplikasi. Pengiriman FDA untuk approval tetap mengikuti guard workflow Manager Approval, EPDA, dan Payment Voucher; FDA yang sudah dikirim atau disetujui tetap terkunci. Perubahan izin input ini memerlukan deploy frontend dan `api/state.php` bersama-sama.
+
 **Aturan utama:** 1 Job / Vessel Call = 1 Job ID. Nomor baru mencantumkan branch dan tahun, contoh `VC-JKT-2026-0001`; nomor lama tetap berlaku untuk riwayat.
 
 Inquiry yang belum masuk approval dapat dikoreksi oleh Sales dari cabang pembuatnya dengan alasan wajib; Job ID tetap. Job yang tidak dapat dipakai lagi dibatalkan sebagai VOID, bukan dihapus, sehingga nomor, data, alasan, waktu, dan pembatalnya tetap menjadi riwayat audit. Registry nomor Job menyimpan semua nomor yang pernah diterbitkan agar tidak digunakan kembali. Untuk database yang sudah berjalan, terapkan migrasi `database/migrations/20261017_add_vessel_call_void_fields.sql` dan `database/migrations/20261017_add_job_call_number_registry.sql`.
@@ -138,39 +140,16 @@ Semua transaksi ditautkan ke Job/Vessel Call ID yang sama:
 ## UI Update
 The portal now opens in the SALES workspace with a light enterprise dashboard inspired by the provided LGM Keagenan reference: blue top header, navy left navigation, KPI cards, inquiry/quotation panels, active vessel calls and quick actions. Other modules retain their functions and are visually skinned to the same light workspace.
 
-## Payroll / Slip Gaji
+## HRGA dan Payroll
 
-Role **HR Administrasi** dan **Finance** dapat mengunggah rekap payroll melalui menu **Payroll / Slip Gaji**.
+Fitur HR/Pekerja dan Payroll lama telah dipensiunkan karena proses tersebut kini menggunakan aplikasi HRGA terpisah. Role `HR_ADMINISTRASI`, `HR_ADMINISTRASI_LGF`, `PEKERJA`, dan `PEKERJA_LGF` tidak lagi tersedia di portal ini.
 
-### Format dan proses unggah
+Untuk database lama, buat dan verifikasi backup penuh, lalu jalankan `database/migrations/20261217_decommission_hrga_payroll.sql` **satu kali sebelum deployment**. Migrasi ini menghapus permanen akun dengan role lama, audit HR/payroll, serta tabel dan seluruh data HR/payroll. Ekspor data yang wajib disimpan sesuai kebijakan perusahaan sebelum menjalankan migrasi. Jika akun lama masih dirujuk dokumen PDA atau jurnal Accounting, migrasi akan berhenti dan meminta referensi tersebut dibereskan terlebih dahulu.
 
-- Gunakan file Excel `.xlsx` atau `.xls` yang memiliki baris header dengan kolom `NOMOR PEKERJA` dan `NAMA`. Header `NIK` masih diterima sebagai alias untuk workbook lama.
-- Isi kolom payroll lain menggunakan header pada workbook, contohnya `GAJI POKOK`, `GAJI BRUTO`, `TOTAL POTONGAN`, `TAKE HOME PAY`, `SLIP NO`, `PERIODE`, dan kolom absensi.
-- Pilih bulan pada **Periode gaji** sebelum menyimpan. Bulan yang dipilih di form menjadi periode batch di database; nilai `PERIODE` pada workbook disimpan sebagai rincian slip dan tidak mengganti periode batch.
-- Periksa preview dan jumlah pekerja, lalu pilih **Simpan draft** atau **Finalisasi**. Nomor pekerja tidak wajib sudah tercatat di master HR saat mengunggah. Nomor pekerja yang sama lebih dari sekali dalam satu workbook ditolak.
-- Setiap periode hanya memiliki satu batch. Untuk mengunggah ulang periode yang sudah tersimpan, gunakan **Hapus & unggah ulang** pada riwayat payroll, konfirmasi dengan mengetik periode, lalu unggah workbook kembali. Penghapusan permanen menghapus slip dan PDF periode tersebut, tetapi tidak menghapus batch dari periode lain. Aksi penghapusan dicatat di audit log.
-- Slip PDF format A4 portrait tersedia untuk batch berstatus **FINAL**. Akses pekerja dicocokkan berdasarkan nomor pekerja pada akun HR dan kolom `NOMOR PEKERJA` di slip. PDF memakai tanda tangan Finance dari `public/TTD_FINANCE.png`.
-
-### Database dan deployment
-
-- Tabel `payroll_slips` menyimpan kolom payroll dengan nama header Excel, termasuk `NOMOR PEKERJA`. Tabel batch menggunakan periode format `YYYY-MM`.
-- Pada instalasi baru, gunakan tabel payroll di `database/schema.sql`.
-- Untuk database lama dengan kolom payroll snake_case, backup database terlebih dahulu. Jika detail payroll belum lengkap, jalankan `database/migrations/20261107_add_payroll_slip_details.sql` sesuai kondisi kolom, kemudian jalankan `database/migrations/20261107_rename_payroll_columns_to_excel_headers.sql` satu kali.
-- Sebelum migrasi, periksa `SHOW COLUMNS FROM payroll_slips;`. Migrasi rename hanya untuk tabel yang masih memiliki kolom lama seperti `employee_number`, `employee_name`, dan `slip_number`. Jika `NOMOR PEKERJA` sudah ada, migrasi rename sudah selesai—jangan jalankan lagi. Migrasi mengubah nama kolom dan mempertahankan data, tetapi merupakan migrasi satu kali dan tidak aman untuk diulang.
-- Jika migrasi berhenti dengan error di tengah jalan, jangan jalankan ulang seluruh file. Periksa kolom aktual dengan `SHOW COLUMNS FROM payroll_slips;` dan sesuaikan migrasi berdasarkan kondisi tabel.
-- Setelah perubahan aplikasi, unggah frontend hasil `npm run build` (isi folder `dist`) dan file API `api/payroll.php` ke hosting. Notice dari phpMyAdmin yang menyebut `vendor/phpmyadmin/...` adalah peringatan UI phpMyAdmin, bukan pesan dari endpoint payroll.
+Instalasi baru tidak lagi membuat role maupun tabel HR/payroll. Migrasi HR/payroll terdahulu dipertahankan sebagai riwayat upgrade; jangan jalankan ulang setelah dekomisioning.
 
 ## Login & Active User
-Login memakai akun di tabel `users` (PHP session + CSRF). Sesi aktif dipertahankan saat halaman yang sama dimuat ulang, tetapi tab baru setelah tab aplikasi ditutup meminta login kembali untuk semua role. Akun admin pertama dibuat lewat `api/create_admin.php`
-(password acak 8 digit dicetak satu kali); akun role lain dibuat di **Admin > Users**. Role **HR Administrasi** mengelola administrasi pekerja lintas cabang (biodata, kontrak/status, dokumen, riwayat, kehadiran, dan persetujuan cuti/perubahan profil). Menu **Absensi Kehadiran** menyediakan rekap berdasarkan tahun/bulan/semua data, branch, atau nama pekerja, serta unduhan Excel. Role HR Administrasi adalah role pusat tanpa branch akun.
-
-Role **Pekerja** hanya dapat melihat profil/dokumennya sendiri, mengajukan cuti/izin, meminta perubahan profil untuk disetujui HR, dan mencatat empat jenis absensi dengan menahan tombol 2,5 detik. Lokasi hanya diambil saat pekerja mengirim absensi setelah memberikan izin lokasi perangkat; aplikasi tidak melacak lokasi terus-menerus. Absensi memerlukan HTTPS dan izin lokasi browser/Android. Pada database lama, backup lalu jalankan `database/migrations/20261106_add_hr_worker_roles.sql` lalu `database/migrations/20261107_add_hr_attendance_events.sql` sebelum deployment atau membuat akun role baru. Jika migrasi role HR 20261106 sudah dijalankan sebelumnya, cukup jalankan migrasi 20261107. Migrasi menambah tabel/kolom HR tanpa menghapus data lama. Buat akun pekerja di Admin > Users dengan branch yang sesuai; HR Administrasi adalah role pusat tanpa branch akun.
-
-Semua kolom data identitas dan pekerjaan pada form administrasi pekerja HR wajib diisi; kolom yang belum lengkap ditandai bintang merah dan form mengarahkan pengguna ke isian pertama yang perlu dilengkapi. Data **BPJS Tenaga Kerja**, **BPJS Kesehatan**, dan **Agama** tersimpan dan ikut dalam unduhan Excel Data Pekerja. Pilihan agama adalah Islam, Kristen Protestan, Katolik, Hindu, Buddha, dan Konghucu. Untuk database lama, backup lalu jalankan migrasi `database/migrations/20261109_add_hr_employee_religion.sql` satu kali sebelum mengunggah file API dan frontend terbaru. Instalasi baru sudah memiliki kolom tersebut di `database/schema.sql`.
-
-Menu pekerja **Surat Permohonan** mendukung Cuti Tahunan, Perjalanan Dinas, Sakit, Izin Pribadi, dan Izin Lainnya. Lama hari dihitung otomatis (hari kerja untuk cuti tahunan/izin pribadi/izin lainnya; hari kalender untuk perjalanan dinas/sakit). Form surat menggunakan Arial 12 px; kota tujuan wajib untuk cuti tahunan/perjalanan dinas, dan pilihan kendaraan wajib untuk perjalanan dinas. Surat PDF memuat biodata pekerja, rincian, dan redaksi sesuai kategori. Untuk database lama, backup lalu jalankan `database/migrations/20261107_extend_hr_leave_requests.sql` satu kali sebelum mengunggah API dan frontend. Kolom durasi lama dibiarkan NULL agar riwayat permohonan yang sudah ada tetap tampil dengan hitungan tanggal; status dan kategori historis tetap dipertahankan.
-
-PDF surat permohonan menyertakan QR verifikasi yang mengarah ke halaman publik portal. Kode verifikasi memakai ID acak kriptografis pada permohonan; endpoint publik hanya menampilkan nama karyawan, jenis permohonan, tanggal permohonan, rentang tanggal, dan status (tanpa alasan, NIK, atau data kontak). Halaman verifikasi tidak memerlukan login dan respons API tidak disimpan di cache. Fitur ini tidak memerlukan migrasi database; deploy `api/hr.php` dan folder `dist`.
+Login memakai akun di tabel `users` (PHP session + CSRF). Sesi aktif dipertahankan saat halaman yang sama dimuat ulang, tetapi tab baru setelah tab aplikasi ditutup meminta login kembali untuk semua role. Akun admin pertama dibuat lewat `api/create_admin.php` (password acak 8 digit dicetak satu kali); akun role lain dibuat di **Admin > Users**.
 
 ## Aplikasi Android
 
@@ -219,11 +198,11 @@ Setiap perubahan fitur, tampilan, atau alur kerja dicatat di bagian ini dengan t
 - **HR → Surat Permohonan pekerja:** pada PDF, identitas “NIK / No. Karyawan” diganti menjadi “Nomor Pekerja” dan nilainya diambil dari nomor pekerja pada profil HR, bukan dari NIK.
 - **Pekerja → Download Slip Gaji:** PDF hasil unduhan dilindungi password dengan format Nomor Pekerja + 4 digit terakhir nomor rekening payroll dari data HR. Jika salah satu data belum lengkap, unduhan ditolak dan pekerja diminta menghubungi HR.
 - **Role HR LGF:** ditambahkan role **HR ADMINISTRASI LGF** dan **PEKERJA LGF** dengan alur kerja yang sama seperti HR/Pekerja LGM. Admin membuat akun melalui menu Users. HR LGF hanya dapat melihat dan mengelola akun PEKERJA LGF; HR/Pekerja LGM tetap terpisah. Pemisahan ini ditegakkan pada API HR dan payroll, dan role pekerja tidak dapat dipindah antarperusahaan setelah data HR dibuat.
-- **Payroll LGM/LGF:** batch payroll memiliki cakupan perusahaan terpisah; batch lama ditandai LGM, sedangkan HR LGF hanya dapat mengelola payroll LGF dan hanya memuat nomor pekerja yang terdaftar pada HR LGF. Terapkan migrasi `database/migrations/20261108_add_lgf_hr_roles_and_isolated_payroll.sql` di MariaDB sebelum mengaktifkan role baru. Deploy frontend dan API (`auth.php`, `bootstrap.php`, `hr.php`, `payroll.php`, `state.php`) bersama migrasi.
+- **Payroll LGM/LGF (riwayat):** payroll pernah memiliki cakupan perusahaan terpisah. Fitur dan role HR/Pekerja tersebut telah dipensiunkan; lihat bagian **HRGA dan Payroll** serta migrasi `database/migrations/20261217_decommission_hrga_payroll.sql`.
 - **Admin → Users:** role HR ADMINISTRASI LGF kini dikenali sebagai role kantor pusat oleh service penyimpanan, sehingga pembuatan/perubahan akun tidak lagi mewajibkan branch.
 - **Admin → Users:** kolom **Role User** ditampilkan di sebelah kanan kolom Branch pada daftar pengguna.
 - **Tampilan role LGF:** identitas perusahaan pada header untuk HR ADMINISTRASI LGF dan PEKERJA LGF menampilkan “LENTERA GLOBAL FORWARDING”; role lain tetap menampilkan “LENTERA GLOBAL MARITIM”.
-- **Pemulihan role akun HR:** `database/restore_hris001_hr_role.sql` disiapkan untuk mengembalikan hanya akun `HRIS001` dari `HR_ADMINISTRASI_LGF` ke `HR_ADMINISTRASI` jika role akun masih LGF. Jalankan pada database server yang benar dan verifikasi hasil sebelum dan sesudah update; file belum dijalankan karena database lokal yang dikonfigurasi tidak tersedia.
+- **Pemulihan role akun HR (riwayat):** skrip pemulihan role lama telah dihapus saat dekomisioning HRGA; akun dan data HR/payroll lama ditangani oleh migrasi dekomisioning.
 - **Tampilan role LGF:** header, navigasi, tombol utama, dan aksen HR/Pekerja untuk HR ADMINISTRASI LGF dan PEKERJA LGF menggunakan tema orange rust; tema role lainnya tidak berubah.
 - **Pekerja LGF → Surat Permohonan:** nama perusahaan pada header dan alamat tujuan PDF ditampilkan sebagai “PT. LENTERA GLOBAL FORWARDING”; surat pekerja LGM tetap menggunakan nama perusahaan sebelumnya.
 - **HR Administrasi LGM/LGF → Data administrasi pekerja:** field yang sebelumnya bertanda * kini opsional dan tanda * dihapus. Data inti akun (nama/email) dipertahankan saat input dikosongkan, sedangkan branch mengikuti branch akun pekerja; field lainnya dapat disimpan kosong.

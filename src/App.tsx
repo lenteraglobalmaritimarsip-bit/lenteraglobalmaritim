@@ -1,49 +1,49 @@
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { db } from './db/storage';
 import { DatabaseState, UserRole, ActiveTab, JobCall, PaymentVoucher, User } from './types';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
-import { ActiveVesselCallsView } from './components/vessel/ActiveVesselCallsView';
-import { AdminMasterDataView } from './components/admin/AdminMasterDataView';
-import { AdminDashboardView } from './components/admin/AdminDashboardView';
-import { AdminNewsView } from './components/admin/AdminNewsView';
-import { SalesDashboardView } from './components/sales/SalesDashboardView';
-import { InquiriesView } from './components/sales/InquiriesView';
-import { QuotesListView } from './components/sales/QuotesListView';
-import { QuotesEPDAView } from './components/sales/QuotesEPDAView';
-import { CrewPDAView } from './components/sales/CrewPDAView';
-import { JobsEntryView } from './components/sales/JobsEntryView';
-import { ManagerOpsView } from './components/manager/ManagerOpsView';
-import { ManagementVesselView } from './components/manager/ManagementVesselView';
-import { JobInvoiceMonitoringView } from './components/manager/JobInvoiceMonitoringView';
-import { FDAView } from './components/fda/FDAView';
-import { PaymentVoucherView } from './components/fda/PaymentVoucherView';
-import { VoucherApprovalView } from './components/manager/VoucherApprovalView';
-import { PaymentBatchCorrectionApprovalView } from './components/manager/PaymentBatchCorrectionApprovalView';
-import { VoucherHistoryView } from './components/fda/VoucherHistoryView';
-import { EditVoucherView } from './components/fda/EditVoucherView';
-import { FinanceView } from './components/finance/FinanceView';
-import { AccountsReceivableView } from './components/finance/AccountsReceivableView';
-import { AccountsPayableView } from './components/finance/AccountsPayableView';
-import { PaymentBatchView } from './components/finance/PaymentBatchView';
-import { FinancialHistoryView } from './components/finance/FinancialHistoryView';
-import { FinanceRecapView } from './components/finance/FinanceRecapView';
-import { CashBalanceView } from './components/finance/CashBalanceView';
-import { FinancePayrollView } from './components/finance/FinancePayrollView';
-import { AccountingWorkspace } from './components/accounting/AccountingWorkspace';
-import { AccountingAssetsView } from './components/accounting/AccountingAssetsView';
-import { AccountingPostedJournalReport } from './components/accounting/AccountingPostedJournalReport';
-import { AccountingFinanceHistory } from './components/accounting/AccountingFinanceHistory';
-import { AccountingBalanceSheetView, AccountingProfitDetailView, AccountingProfitLossView } from './components/accounting/AccountingFinancialReports';
-import { AccountingDashboard } from './components/accounting/AccountingDashboard';
-import { DirectorActivityLogView } from './components/director/DirectorActivityLogView';
-import { HrWorkspaceView } from './components/hr/HrWorkspaceView';
-import { LeaveVerificationView } from './components/hr/LeaveVerificationView';
 import { AuthAccount } from './auth';
 import { LoginView } from './components/auth/LoginView';
 import { apiAuth } from './lib/api';
 import { androidNative, isAndroidApp } from './lib/androidNative';
 import { getBranchByValue } from './branches';
+
+const ActiveVesselCallsView = lazy(() => import('./components/vessel/ActiveVesselCallsView').then((module) => ({ default: module.ActiveVesselCallsView })));
+const AdminMasterDataView = lazy(() => import('./components/admin/AdminMasterDataView').then((module) => ({ default: module.AdminMasterDataView })));
+const AdminDashboardView = lazy(() => import('./components/admin/AdminDashboardView').then((module) => ({ default: module.AdminDashboardView })));
+const AdminNewsView = lazy(() => import('./components/admin/AdminNewsView').then((module) => ({ default: module.AdminNewsView })));
+const SalesDashboardView = lazy(() => import('./components/sales/SalesDashboardView').then((module) => ({ default: module.SalesDashboardView })));
+const InquiriesView = lazy(() => import('./components/sales/InquiriesView').then((module) => ({ default: module.InquiriesView })));
+const QuotesListView = lazy(() => import('./components/sales/QuotesListView').then((module) => ({ default: module.QuotesListView })));
+const QuotesEPDAView = lazy(() => import('./components/sales/QuotesEPDAView').then((module) => ({ default: module.QuotesEPDAView })));
+const CrewPDAView = lazy(() => import('./components/sales/CrewPDAView').then((module) => ({ default: module.CrewPDAView })));
+const JobsEntryView = lazy(() => import('./components/sales/JobsEntryView').then((module) => ({ default: module.JobsEntryView })));
+const ManagerOpsView = lazy(() => import('./components/manager/ManagerOpsView').then((module) => ({ default: module.ManagerOpsView })));
+const ManagementVesselView = lazy(() => import('./components/manager/ManagementVesselView').then((module) => ({ default: module.ManagementVesselView })));
+const JobInvoiceMonitoringView = lazy(() => import('./components/manager/JobInvoiceMonitoringView').then((module) => ({ default: module.JobInvoiceMonitoringView })));
+const FDAView = lazy(() => import('./components/fda/FDAView').then((module) => ({ default: module.FDAView })));
+const PaymentVoucherView = lazy(() => import('./components/fda/PaymentVoucherView').then((module) => ({ default: module.PaymentVoucherView })));
+const VoucherApprovalView = lazy(() => import('./components/manager/VoucherApprovalView').then((module) => ({ default: module.VoucherApprovalView })));
+const PaymentBatchCorrectionApprovalView = lazy(() => import('./components/manager/PaymentBatchCorrectionApprovalView').then((module) => ({ default: module.PaymentBatchCorrectionApprovalView })));
+const VoucherHistoryView = lazy(() => import('./components/fda/VoucherHistoryView').then((module) => ({ default: module.VoucherHistoryView })));
+const EditVoucherView = lazy(() => import('./components/fda/EditVoucherView').then((module) => ({ default: module.EditVoucherView })));
+const FinanceView = lazy(() => import('./components/finance/FinanceView').then((module) => ({ default: module.FinanceView })));
+const AccountsReceivableView = lazy(() => import('./components/finance/AccountsReceivableView').then((module) => ({ default: module.AccountsReceivableView })));
+const AccountsPayableView = lazy(() => import('./components/finance/AccountsPayableView').then((module) => ({ default: module.AccountsPayableView })));
+const PaymentBatchView = lazy(() => import('./components/finance/PaymentBatchView').then((module) => ({ default: module.PaymentBatchView })));
+const FinancialHistoryView = lazy(() => import('./components/finance/FinancialHistoryView').then((module) => ({ default: module.FinancialHistoryView })));
+const FinanceRecapView = lazy(() => import('./components/finance/FinanceRecapView').then((module) => ({ default: module.FinanceRecapView })));
+const CashBalanceView = lazy(() => import('./components/finance/CashBalanceView').then((module) => ({ default: module.CashBalanceView })));
+const AccountingWorkspace = lazy(() => import('./components/accounting/AccountingWorkspace').then((module) => ({ default: module.AccountingWorkspace })));
+const AccountingAssetsView = lazy(() => import('./components/accounting/AccountingAssetsView').then((module) => ({ default: module.AccountingAssetsView })));
+const AccountingPostedJournalReport = lazy(() => import('./components/accounting/AccountingPostedJournalReport').then((module) => ({ default: module.AccountingPostedJournalReport })));
+const AccountingFinanceHistory = lazy(() => import('./components/accounting/AccountingFinanceHistory').then((module) => ({ default: module.AccountingFinanceHistory })));
+const AccountingBalanceSheetView = lazy(() => import('./components/accounting/AccountingFinancialReports').then((module) => ({ default: module.AccountingBalanceSheetView })));
+const AccountingProfitDetailView = lazy(() => import('./components/accounting/AccountingFinancialReports').then((module) => ({ default: module.AccountingProfitDetailView })));
+const AccountingProfitLossView = lazy(() => import('./components/accounting/AccountingFinancialReports').then((module) => ({ default: module.AccountingProfitLossView })));
+const AccountingDashboard = lazy(() => import('./components/accounting/AccountingDashboard').then((module) => ({ default: module.AccountingDashboard })));
+const DirectorActivityLogView = lazy(() => import('./components/director/DirectorActivityLogView').then((module) => ({ default: module.DirectorActivityLogView })));
 
 const syncCurrentUserFromMaster = (account: AuthAccount | null): AuthAccount | null => {
   if (!account) return null;
@@ -80,12 +80,6 @@ const getDefaultTabForRole = (role: UserRole): ActiveTab => {
       return 'ACCOUNTING_DASHBOARD';
     case 'DIRECTOR':
       return 'DIRECTOR_DASHBOARD';
-    case 'HR_ADMINISTRASI':
-    case 'HR_ADMINISTRASI_LGF':
-      return 'HR_WORKSPACE';
-    case 'PEKERJA':
-    case 'PEKERJA_LGF':
-      return 'WORKER_WORKSPACE';
     case 'ADMIN':
     case 'SALES':
     case 'MANAGER_OPS':
@@ -116,7 +110,6 @@ export default function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loginToast, setLoginToast] = useState<string | null>(null);
   const [saveToast, setSaveToast] = useState<string | null>(null);
-  const leaveVerificationId = new URLSearchParams(window.location.search).get('verifikasi');
 
   useEffect(() => { const fn = () => setShowProfileModal(true); window.addEventListener('lgm:open-profile', fn); return () => window.removeEventListener('lgm:open-profile', fn); }, []);
 
@@ -325,12 +318,11 @@ export default function App() {
 
   useEffect(() => {
     if (!apiAuth.enabled || !currentUser) return;
-    if (['HR_ADMINISTRASI', 'PEKERJA', 'HR_ADMINISTRASI_LGF', 'PEKERJA_LGF'].includes(currentUser.role)) return;
     const refresh = () => {
       if (document.visibilityState !== 'visible') return;
       void db.refreshRemote().catch((error) => console.error('API refresh failed:', error));
     };
-    const intervalId = window.setInterval(refresh, 15_000);
+    const intervalId = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(intervalId);
   }, [currentUser]);
 
@@ -344,6 +336,17 @@ export default function App() {
     return () => window.removeEventListener('lgm:api-save-error', handleApiSaveError);
   }, []);
 
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setCurrentUser(null);
+      setCurrentRole('ADMIN');
+      setActiveTab('DASHBOARD');
+      setViewSessionKey((key) => key + 1);
+    };
+    window.addEventListener('lgm:session-expired', handleSessionExpired);
+    return () => window.removeEventListener('lgm:session-expired', handleSessionExpired);
+  }, []);
+
   // Subscribe to reactive database changes
   useEffect(() => {
     if (apiAuth.enabled && !currentUser) {
@@ -354,31 +357,6 @@ export default function App() {
     setDatabaseError(null);
     if (currentUser) db.setActor({ id: currentUser.id, name: currentUser.name, role: currentUser.role, branch: currentUser.branch, branchId: currentUser.branchId });
     let unsubscribe = () => {};
-    if (currentUser && ['HR_ADMINISTRASI', 'PEKERJA', 'HR_ADMINISTRASI_LGF', 'PEKERJA_LGF'].includes(currentUser.role)) {
-      setSelectedJobId('');
-      setData({
-        branches: [],
-        users: [],
-        customers: [],
-        vessels: [],
-        ports: [],
-        zones: [],
-        fixTariffs: [],
-        expensesItems: [],
-        vendorPartners: [],
-        bankAccounts: [],
-        chartOfAccounts: [],
-        cashBalanceAdjustments: [],
-        paymentVouchers: [],
-        jobCalls: [],
-        currentRole: currentUser.role,
-        selectedJobId: '',
-        auditLogs: [],
-      });
-      setDatabaseReady(true);
-      setDatabaseError(null);
-      return () => unsubscribe();
-    }
     void (async () => {
       try {
         const resetJobs = new URLSearchParams(window.location.search).get('resetJobs') === '1';
@@ -489,10 +467,9 @@ export default function App() {
       : voucher.requestBy.trim().toLocaleLowerCase() === currentUser?.name.trim().toLocaleLowerCase(),
   );
 
-  if (leaveVerificationId) return <LeaveVerificationView requestId={leaveVerificationId} />;
   if (!authReady) return <div className="lgm-splash"><div className="lgm-splash-inner"><div className="lgm-spinner" /><span>Memeriksa sesi...</span></div></div>;
   if (!currentUser) return <LoginView onLogin={handleLogin} />;
-  if (!databaseReady) return <div className="lgm-splash"><div className="lgm-splash-inner">{!databaseError && <div className="lgm-spinner" />}{databaseError ? <div role="alert" className="lgm-splash-error">Database XAMPP gagal dimuat: {databaseError}</div> : <span>Memuat database XAMPP...</span>}</div></div>;
+  if (!databaseReady) return <div className="lgm-splash"><div className="lgm-splash-inner">{!databaseError && <div className="lgm-spinner" />}{databaseError ? <div role="alert" className="lgm-splash-error">Database MariaDB/Hostinger gagal dimuat: {databaseError}</div> : <span>Memuat database aplikasi...</span>}</div></div>;
 
   return (
     <div className="maritim-app flex flex-col font-sans">
@@ -548,18 +525,11 @@ export default function App() {
         {/* Content Area */}
         <main className="maritim-main">
           <div
-            className={`maritim-content${currentRole === 'MANAGER_OPS' || currentRole === 'DIRECTOR' ? ' manager-director-workspace' : ''}${currentRole === 'FINANCE' ? ' finance-workspace' : ''}${currentRole === 'FDA' ? ' fda-workspace' : ''}${['HR_ADMINISTRASI', 'HR_ADMINISTRASI_LGF'].includes(currentRole) ? ' hr-workspace' : ''}${['PEKERJA', 'PEKERJA_LGF'].includes(currentRole) ? ' worker-workspace' : ''}${currentRole === 'HR_ADMINISTRASI_LGF' || currentRole === 'PEKERJA_LGF' ? ' lgf-workspace' : ''}`}
+            className={`maritim-content${currentRole === 'MANAGER_OPS' || currentRole === 'DIRECTOR' ? ' manager-director-workspace' : ''}${currentRole === 'FINANCE' ? ' finance-workspace' : ''}${currentRole === 'FDA' ? ' fda-workspace' : ''}`}
             key={viewSessionKey}
           >
+            <Suspense fallback={<div className="lgm-splash-inner"><div className="lgm-spinner" /><span>Memuat modul...</span></div>}>
             {/* 1. ADMIN DASHBOARD */}
-            {(['HR_ADMINISTRASI', 'HR_ADMINISTRASI_LGF'].includes(currentRole) && ['HR_WORKSPACE', 'HR_ATTENDANCE', 'HR_LEAVE_APPROVAL'].includes(activeTab)
-              || ['PEKERJA', 'PEKERJA_LGF'].includes(currentRole) && ['WORKER_WORKSPACE', 'WORKER_ATTENDANCE', 'WORKER_LEAVE_REQUEST', 'WORKER_DOWNLOAD_PAYSLIP', 'WORKER_DOWNLOAD_ATTENDANCE'].includes(activeTab)) && (
-              <HrWorkspaceView
-                currentUser={currentUser}
-                initialPanel={activeTab === 'HR_ATTENDANCE' ? 'attendance' : activeTab === 'HR_LEAVE_APPROVAL' ? 'leave-approval' : activeTab === 'WORKER_ATTENDANCE' ? 'worker-attendance' : activeTab === 'WORKER_LEAVE_REQUEST' ? 'worker-leave' : activeTab === 'WORKER_DOWNLOAD_PAYSLIP' ? 'worker-download-payslip' : activeTab === 'WORKER_DOWNLOAD_ATTENDANCE' ? 'worker-download-attendance' : ['PEKERJA', 'PEKERJA_LGF'].includes(currentRole) ? 'worker-profile' : 'employees'}
-              />
-            )}
-
             {currentRole === 'ADMIN' && activeTab === 'DASHBOARD' && (
               <AdminDashboardView data={data} onNavigate={setActiveTab} />
             )}
@@ -757,6 +727,10 @@ export default function App() {
               />
             )}
 
+            {currentRole === 'FDA' && activeTab === 'FDA_JOB_INVOICE_MONITORING' && (
+              <JobInvoiceMonitoringView jobCalls={roleVisibleJobCalls} audience="FDA" />
+            )}
+
             {currentRole === 'MANAGER_OPS' && activeTab === 'MANAGER_VOUCHER_APPROVAL' && (
               <VoucherApprovalView
                 paymentVouchers={branchPaymentVouchers}
@@ -846,7 +820,7 @@ export default function App() {
                 />
               )}
 
-            {currentRole === 'FDA' && roleVisibleJobCalls.length === 0 && (
+            {currentRole === 'FDA' && roleVisibleJobCalls.length === 0 && activeTab !== 'FDA_JOB_INVOICE_MONITORING' && (
               <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm font-semibold text-slate-600">
                 Belum ada Job/Vessel Call yang disetujui Manager Ops. Job akan muncul di menu FDA setelah approval.
               </div>
@@ -1020,10 +994,6 @@ export default function App() {
               <AccountsReceivableView mode="HISTORY" />
             )}
 
-            {['HR_ADMINISTRASI', 'HR_ADMINISTRASI_LGF'].includes(currentRole) && activeTab === 'FINANCE_PAYROLL' && (
-              <FinancePayrollView />
-            )}
-
             {currentRole === 'FINANCE' && (activeTab === 'FINANCE_DASHBOARD' ||
               activeTab === 'JOB_INVOICE_OPEN' ||
               activeTab === 'AP' ||
@@ -1067,7 +1037,7 @@ export default function App() {
                 onOpenJob={(jobId) => { setSelectedJobId(jobId); }}
               />
             )}
-
+            </Suspense>
           </div>
         </main>
       </div>
