@@ -127,7 +127,7 @@ export const FDAView: React.FC<FDAViewProps> = ({
     setFinanceReceivableEntries([]);
     setFinanceReceivableError('');
     refreshFinanceReceivables();
-    const intervalId = window.setInterval(refreshFinanceReceivables, 30000);
+    const intervalId = window.setInterval(refreshFinanceReceivables, 60_000);
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') refreshFinanceReceivables();
     };

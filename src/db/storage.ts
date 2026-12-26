@@ -396,6 +396,27 @@ class DatabaseService {
     this.notify();
   }
 
+  private async persistMasterEntityMutation(
+    previousState: DatabaseState,
+    input: Omit<Parameters<typeof dataApi.saveMasterData>[0], 'revision'>,
+  ): Promise<void> {
+    if (!apiAuth.enabled) {
+      this.state = previousState;
+      this.notify();
+      throw new Error('API XAMPP harus diaktifkan untuk menyimpan master data.');
+    }
+    if (!this.apiRevision) throw new Error('Revisi database XAMPP tidak tersedia.');
+    try {
+      const result = await dataApi.saveMasterData({ ...input, revision: this.apiRevision });
+      this.apiRevision = result.revision;
+      this.notify();
+    } catch (error) {
+      this.state = previousState;
+      this.notify();
+      throw error;
+    }
+  }
+
   private async persistPaymentVoucherMutation(
     previousVouchers: PaymentVoucher[],
     previousAuditLogs: DatabaseState['auditLogs'],
@@ -609,7 +630,9 @@ class DatabaseService {
     };
     this.state.users = [...this.state.users, newUser];
     this.audit('CREATE', 'USER', `Created user ${newUser.name}`, newUser.id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'user', action: 'CREATE', record: newUser as unknown as Record<string, unknown>,
+    });
     return newUser;
   }
 
@@ -632,14 +655,19 @@ class DatabaseService {
       ? `Admin ${normalizedUpdates.status === 'ACTIVE' ? 'mengaktifkan' : 'menonaktifkan'} akun ${currentUser.name}.`
       : `Updated user ${id}`;
     this.audit(action, 'USER', description, id);
-    await this.persistMasterMutation(previousState);
+    const record = this.state.users.find((item) => item.id === id);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'user', action: 'UPDATE', recordId: id, record: record as unknown as Record<string, unknown>,
+    });
   }
 
   public async deleteUser(id: string): Promise<void> {
     const previousState = JSON.parse(JSON.stringify(this.state)) as DatabaseState;
     this.state.users = this.state.users.filter((u) => u.id !== id);
     this.audit('DELETE', 'USER', `Deleted user ${id}`, id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'user', action: 'DELETE', recordId: id,
+    });
   }
 
   // Customers
@@ -658,7 +686,9 @@ class DatabaseService {
     const newCust: Customer = { ...customer, id };
     this.state.customers = [...this.state.customers, newCust];
     this.audit('CREATE', 'CUSTOMER', `Created customer ${newCust.companyName}`, newCust.id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'customer', action: 'CREATE', record: newCust as unknown as Record<string, unknown>,
+    });
     return newCust;
   }
 
@@ -667,13 +697,18 @@ class DatabaseService {
     this.state.customers = this.state.customers.map((c) =>
       c.id === id ? { ...c, ...updates } : c
     );
-    await this.persistMasterMutation(previousState);
+    const record = this.state.customers.find((item) => item.id === id);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'customer', action: 'UPDATE', recordId: id, record: record as unknown as Record<string, unknown>,
+    });
   }
 
   public async deleteCustomer(id: string): Promise<void> {
     const previousState = JSON.parse(JSON.stringify(this.state)) as DatabaseState;
     this.state.customers = this.state.customers.filter((c) => c.id !== id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'customer', action: 'DELETE', recordId: id,
+    });
   }
 
   public async addChartOfAccount(account: Omit<ChartOfAccount, 'id'>): Promise<ChartOfAccount> {
@@ -682,7 +717,9 @@ class DatabaseService {
     const newAccount: ChartOfAccount = { ...account, id };
     this.state.chartOfAccounts = [...this.state.chartOfAccounts, newAccount];
     this.audit('CREATE', 'CHART_OF_ACCOUNT', `Created COA ${newAccount.code} - ${newAccount.accountDesc}`, id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'chart_account', action: 'CREATE', record: newAccount as unknown as Record<string, unknown>,
+    });
     return newAccount;
   }
 
@@ -694,7 +731,10 @@ class DatabaseService {
       item.id === id ? { ...item, ...updates } : item
     );
     this.audit('UPDATE', 'CHART_OF_ACCOUNT', `Updated COA ${account.code} - ${account.accountDesc}`, id);
-    await this.persistMasterMutation(previousState);
+    const record = this.state.chartOfAccounts.find((item) => item.id === id);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'chart_account', action: 'UPDATE', recordId: id, record: record as unknown as Record<string, unknown>,
+    });
   }
 
   // Vessels
@@ -704,7 +744,9 @@ class DatabaseService {
     const newVessel: Vessel = { ...vessel, id };
     this.state.vessels = [...this.state.vessels, newVessel];
     this.audit('CREATE', 'VESSEL', `Created vessel ${newVessel.name}`, newVessel.id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'vessel', action: 'CREATE', record: newVessel as unknown as Record<string, unknown>,
+    });
     return newVessel;
   }
 
@@ -713,13 +755,18 @@ class DatabaseService {
     this.state.vessels = this.state.vessels.map((v) =>
       v.id === id ? { ...v, ...updates } : v
     );
-    await this.persistMasterMutation(previousState);
+    const record = this.state.vessels.find((item) => item.id === id);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'vessel', action: 'UPDATE', recordId: id, record: record as unknown as Record<string, unknown>,
+    });
   }
 
   public async deleteVessel(id: string): Promise<void> {
     const previousState = JSON.parse(JSON.stringify(this.state)) as DatabaseState;
     this.state.vessels = this.state.vessels.filter((v) => v.id !== id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'vessel', action: 'DELETE', recordId: id,
+    });
   }
 
   // Ports
@@ -730,7 +777,22 @@ class DatabaseService {
     const newPort: Port = { ...port, code, id };
     this.state.ports = [...this.state.ports, newPort];
     this.audit('CREATE', 'PORT', `Created port ${newPort.name}`, newPort.id);
-    await this.persistMasterMutation(previousState);
+    if (apiAuth.enabled) {
+      if (!this.apiRevision) throw new Error('Revisi database XAMPP tidak tersedia.');
+      try {
+        const result = await dataApi.saveMasterPort({
+          action: 'CREATE',
+          revision: this.apiRevision,
+          port: newPort as unknown as Record<string, unknown>,
+        });
+        this.apiRevision = result.revision;
+      } catch (error) {
+        this.state = previousState;
+        this.notify();
+        throw error;
+      }
+    }
+    this.notify();
     return newPort;
   }
 
@@ -742,7 +804,24 @@ class DatabaseService {
     this.state.ports = this.state.ports.map((p) =>
       p.id === id ? { ...p, ...updates, code } : p
     );
-    await this.persistMasterMutation(previousState);
+    this.audit('UPDATE', 'PORT', `Updated port ${updates.name ?? currentPort.name}`, id);
+    if (apiAuth.enabled) {
+      if (!this.apiRevision) throw new Error('Revisi database XAMPP tidak tersedia.');
+      try {
+        const result = await dataApi.saveMasterPort({
+          action: 'UPDATE',
+          revision: this.apiRevision,
+          portId: id,
+          port: this.state.ports.find((port) => port.id === id) as unknown as Record<string, unknown>,
+        });
+        this.apiRevision = result.revision;
+      } catch (error) {
+        this.state = previousState;
+        this.notify();
+        throw error;
+      }
+    }
+    this.notify();
   }
 
   public async deletePort(id: string): Promise<void> {
@@ -753,7 +832,23 @@ class DatabaseService {
     this.state.expensesItems = this.state.expensesItems.map((item) =>
       item.portId === id ? { ...item, portId: '', portName: item.portName || previousState.ports.find((port) => port.id === id)?.name || '' } : item
     );
-    await this.persistMasterMutation(previousState);
+    this.audit('DELETE', 'PORT', `Deleted port ${previousState.ports.find((port) => port.id === id)?.name || id}`, id);
+    if (apiAuth.enabled) {
+      if (!this.apiRevision) throw new Error('Revisi database XAMPP tidak tersedia.');
+      try {
+        const result = await dataApi.saveMasterPort({
+          action: 'DELETE',
+          revision: this.apiRevision,
+          portId: id,
+        });
+        this.apiRevision = result.revision;
+      } catch (error) {
+        this.state = previousState;
+        this.notify();
+        throw error;
+      }
+    }
+    this.notify();
   }
 
   // Zones
@@ -763,7 +858,9 @@ class DatabaseService {
     const newZone: Zone = { ...zone, id };
     this.state.zones = [...this.state.zones, newZone];
     this.audit('CREATE', 'ZONE', `Created zone ${newZone.zoneName}`, newZone.id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'zone', action: 'CREATE', record: newZone as unknown as Record<string, unknown>,
+    });
     return newZone;
   }
 
@@ -772,13 +869,18 @@ class DatabaseService {
     this.state.zones = this.state.zones.map((z) =>
       z.id === id ? { ...z, ...updates } : z
     );
-    await this.persistMasterMutation(previousState);
+    const record = this.state.zones.find((item) => item.id === id);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'zone', action: 'UPDATE', recordId: id, record: record as unknown as Record<string, unknown>,
+    });
   }
 
   public async deleteZone(id: string): Promise<void> {
     const previousState = JSON.parse(JSON.stringify(this.state)) as DatabaseState;
     this.state.zones = this.state.zones.filter((z) => z.id !== id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'zone', action: 'DELETE', recordId: id,
+    });
   }
 
   // Fix Tariff
@@ -794,7 +896,9 @@ class DatabaseService {
     const newTariff: FixTariff = { ...tariff, id };
     this.state.fixTariffs = [...this.state.fixTariffs, newTariff];
     this.audit('CREATE', 'FIX_TARIFF', `Created tariff ${newTariff.id}`, newTariff.id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'fix_tariff', action: 'CREATE', record: newTariff as unknown as Record<string, unknown>,
+    });
     return newTariff;
   }
 
@@ -815,7 +919,10 @@ class DatabaseService {
     });
     this.state.fixTariffs = [...this.state.fixTariffs, ...newTariffs];
     this.audit('CREATE_BULK', 'FIX_TARIFF', `Imported ${newTariffs.length} tariffs`);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'fix_tariff', action: 'CREATE_BULK',
+      records: newTariffs as unknown as Record<string, unknown>[],
+    });
     return newTariffs;
   }
 
@@ -824,13 +931,18 @@ class DatabaseService {
     this.state.fixTariffs = this.state.fixTariffs.map((t) =>
       t.id === id ? { ...t, ...updates } : t
     );
-    await this.persistMasterMutation(previousState);
+    const record = this.state.fixTariffs.find((item) => item.id === id);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'fix_tariff', action: 'UPDATE', recordId: id, record: record as unknown as Record<string, unknown>,
+    });
   }
 
   public async deleteFixTariff(id: string): Promise<void> {
     const previousState = JSON.parse(JSON.stringify(this.state)) as DatabaseState;
     this.state.fixTariffs = this.state.fixTariffs.filter((t) => t.id !== id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'fix_tariff', action: 'DELETE', recordId: id,
+    });
   }
 
   // Expenses Items
@@ -872,7 +984,9 @@ class DatabaseService {
     const [newItem] = this.createExpensesItems([item]);
     this.state.expensesItems = [...this.state.expensesItems, newItem];
     this.audit('CREATE', 'EXPENSE_ITEM', `Created expense item ${newItem.name}`, newItem.id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'expense', action: 'CREATE', record: newItem as unknown as Record<string, unknown>,
+    });
     return newItem;
   }
 
@@ -882,7 +996,10 @@ class DatabaseService {
     const newItems = this.createExpensesItems(items);
     this.state.expensesItems = [...this.state.expensesItems, ...newItems];
     this.audit('CREATE_BULK', 'EXPENSE_ITEM', `Imported ${newItems.length} expense items`);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'expense', action: 'CREATE_BULK',
+      records: newItems as unknown as Record<string, unknown>[],
+    });
     return newItems;
   }
 
@@ -894,13 +1011,18 @@ class DatabaseService {
       const resolvedPortName = updates.portName || e.portName || this.state.ports.find((p) => p.id === resolvedPortId)?.name || e.portName || '';
       return { ...e, ...updates, portId: resolvedPortId, portName: resolvedPortName };
     });
-    await this.persistMasterMutation(previousState);
+    const record = this.state.expensesItems.find((item) => item.id === id);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'expense', action: 'UPDATE', recordId: id, record: record as unknown as Record<string, unknown>,
+    });
   }
 
   public async deleteExpensesItem(id: string): Promise<void> {
     const previousState = JSON.parse(JSON.stringify(this.state)) as DatabaseState;
     this.state.expensesItems = this.state.expensesItems.filter((e) => e.id !== id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'expense', action: 'DELETE', recordId: id,
+    });
   }
 
   // Vendor Partners
@@ -911,7 +1033,9 @@ class DatabaseService {
     const newItem: VendorPartner = { ...item, id: `VND-${String(maxNumber + 1).padStart(3, '0')}` };
     this.state.vendorPartners = [...list, newItem];
     this.audit('CREATE', 'VENDOR_PARTNER', `Created vendor partner ${newItem.vendorName}`, newItem.id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'vendor_partner', action: 'CREATE', record: newItem as unknown as Record<string, unknown>,
+    });
     return newItem;
   }
 
@@ -919,7 +1043,10 @@ class DatabaseService {
     const previousState = JSON.parse(JSON.stringify(this.state)) as DatabaseState;
     this.state.vendorPartners = (this.state.vendorPartners || []).map((v) => (v.id === id ? { ...v, ...updates, id } : v));
     this.audit('UPDATE', 'VENDOR_PARTNER', `Updated vendor partner ${updates.vendorName || id}`, id);
-    await this.persistMasterMutation(previousState);
+    const record = this.state.vendorPartners.find((item) => item.id === id);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'vendor_partner', action: 'UPDATE', recordId: id, record: record as unknown as Record<string, unknown>,
+    });
   }
 
   public async deleteVendorPartner(id: string): Promise<void> {
@@ -929,7 +1056,9 @@ class DatabaseService {
       voucher.vendorPartnerId === id ? { ...voucher, vendorPartnerId: '' } : voucher
     );
     this.audit('DELETE', 'VENDOR_PARTNER', `Deleted vendor partner ${id}`, id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'vendor_partner', action: 'DELETE', recordId: id,
+    });
   }
 
   // Bank Accounts
@@ -942,7 +1071,9 @@ class DatabaseService {
     const newItem: BankAccount = { ...item, branchName: branch.code, branchId: branch.id, id: `BANK-${String(maxNumber + 1).padStart(3, '0')}` };
     this.state.bankAccounts = [...list, newItem];
     this.audit('CREATE', 'BANK_ACCOUNT', `Created bank account ${newItem.bankName}`, newItem.id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'bank_account', action: 'CREATE', record: newItem as unknown as Record<string, unknown>,
+    });
     return newItem;
   }
 
@@ -955,7 +1086,10 @@ class DatabaseService {
       ? { ...account, ...updates, branchName: branch.code, branchId: branch.id, id }
       : account));
     this.audit('UPDATE', 'BANK_ACCOUNT', `Updated bank account ${updates.bankName || id}`, id);
-    await this.persistMasterMutation(previousState);
+    const record = this.state.bankAccounts.find((item) => item.id === id);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'bank_account', action: 'UPDATE', recordId: id, record: record as unknown as Record<string, unknown>,
+    });
   }
 
   public async deleteBankAccount(id: string): Promise<void> {
@@ -971,7 +1105,9 @@ class DatabaseService {
     const previousState = JSON.parse(JSON.stringify(this.state)) as DatabaseState;
     this.state.bankAccounts = (this.state.bankAccounts || []).filter((account) => account.id !== id);
     this.audit('DELETE', 'BANK_ACCOUNT', `Deleted bank account ${id}`, id);
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'bank_account', action: 'DELETE', recordId: id,
+    });
   }
 
   public async addCashBalanceAdjustment(input: {
@@ -1019,7 +1155,10 @@ class DatabaseService {
       `Added ${adjustment.amount} ${adjustment.currency} cash balance adjustment for ${account.accountNumber}, effective ${adjustment.effectiveDate}: ${reason}`,
       adjustment.id,
     );
-    await this.persistMasterMutation(previousState);
+    await this.persistMasterEntityMutation(previousState, {
+      entity: 'cash_adjustment', action: 'CREATE',
+      record: adjustment as unknown as Record<string, unknown>,
+    });
   }
 
   // Payment Vouchers

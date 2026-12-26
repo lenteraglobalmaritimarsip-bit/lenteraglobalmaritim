@@ -4,6 +4,56 @@ declare(strict_types=1);
 
 require __DIR__ . '/repository.php';
 
+function stateResponseCacheFile(string $revision): string
+{
+    $cacheDirectory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lgm_state_cache';
+    if (!is_dir($cacheDirectory)) {
+        @mkdir($cacheDirectory, 0775, true);
+    }
+    $role = '';
+    if (!empty($_SESSION['user']['role'])) {
+        $role = strtoupper(trim((string) $_SESSION['user']['role']));
+    }
+    $scope = sprintf(
+        '%s:%s:%s',
+        (string) ($_SERVER['HTTP_HOST'] ?? 'lgm'),
+        (string) (getenv('DB_NAME') ?: ''),
+        $role,
+    );
+    return $cacheDirectory . DIRECTORY_SEPARATOR
+        . substr(hash('sha256', $scope), 0, 16)
+        . '_v2_'
+        . '_'
+        . preg_replace('/[^0-9]/', '', $revision)
+        . '.json';
+}
+
+function readStateResponseCache(string $revision): ?array
+{
+    $cacheFile = stateResponseCacheFile($revision);
+    if (!is_file($cacheFile) || !is_readable($cacheFile)) return null;
+    $raw = @file_get_contents($cacheFile);
+    if ($raw === false || $raw === '') return null;
+    $payload = json_decode($raw, true);
+    return is_array($payload) ? $payload : null;
+}
+
+function writeStateResponseCache(string $revision, array $payload): void
+{
+    $cacheFile = stateResponseCacheFile($revision);
+    $directory = dirname($cacheFile);
+    if (!is_dir($directory)) return;
+    $raw = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if (!is_string($raw)) return;
+    $temporary = $cacheFile . '.' . bin2hex(random_bytes(6)) . '.tmp';
+    if (@file_put_contents($temporary, $raw, LOCK_EX) !== false) {
+        @rename($temporary, $cacheFile);
+    } else {
+        @unlink($temporary);
+    }
+}
+
+
 function branchNameKey(?string $branch): string
 {
     return strtolower(trim(preg_replace('/\s+/', ' ', (string) ($branch ?? ''))));
@@ -1528,6 +1578,16 @@ try {
                     'notModified' => true,
                 ]);
             }
+            $cached = readStateResponseCache($revision);
+            if (is_array($cached)) {
+                $cachedState = $cached['state'] ?? null;
+                $pdo->commit();
+                jsonResponse([
+                    'state' => is_array($cachedState) ? $cachedState : null,
+                    'initialized' => (bool) ($cached['initialized'] ?? false),
+                    'revision' => $revision,
+                ]);
+            }
             $state = loadAppState();
             $pdo->commit();
         } catch (Throwable $error) {
@@ -1535,7 +1595,9 @@ try {
             throw $error;
         }
         $initialized = !empty($state['ports']) || !empty($state['customers']) || !empty($state['vessels']);
-        jsonResponse(['state' => $state, 'initialized' => $initialized, 'revision' => $revision]);
+        $responsePayload = ['state' => $state, 'initialized' => $initialized, 'revision' => $revision];
+        writeStateResponseCache($revision, $responsePayload);
+        jsonResponse($responsePayload);
     }
 
     requireMethod('PUT');

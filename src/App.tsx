@@ -8,6 +8,7 @@ import { LoginView } from './components/auth/LoginView';
 import { apiAuth } from './lib/api';
 import { androidNative, isAndroidApp } from './lib/androidNative';
 import { getBranchByValue } from './branches';
+import { mutationLoadingEnd, mutationLoadingStart } from './lib/loading';
 
 const ActiveVesselCallsView = lazy(() => import('./components/vessel/ActiveVesselCallsView').then((module) => ({ default: module.ActiveVesselCallsView })));
 const AdminMasterDataView = lazy(() => import('./components/admin/AdminMasterDataView').then((module) => ({ default: module.AdminMasterDataView })));
@@ -110,6 +111,49 @@ export default function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loginToast, setLoginToast] = useState<string | null>(null);
   const [saveToast, setSaveToast] = useState<string | null>(null);
+  const [mutationLoading, setMutationLoading] = useState(false);
+
+  useEffect(() => {
+    let activeMutations = 0;
+    let hideTimer = 0;
+
+    const handleStart = () => {
+      window.clearTimeout(hideTimer);
+      activeMutations += 1;
+      setMutationLoading(true);
+    };
+    const handleEnd = () => {
+      activeMutations = Math.max(0, activeMutations - 1);
+      if (activeMutations === 0) {
+        hideTimer = window.setTimeout(() => setMutationLoading(false), 180);
+      }
+    };
+
+    window.addEventListener('lgm:mutation-loading-start', handleStart);
+    window.addEventListener('lgm:mutation-loading-end', handleEnd);
+
+    const originalFetch = window.fetch.bind(window);
+    const trackedFetch: typeof window.fetch = async (input, init) => {
+      const method = String(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+      if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+        return originalFetch(input, init);
+      }
+      mutationLoadingStart();
+      try {
+        return await originalFetch(input, init);
+      } finally {
+        mutationLoadingEnd();
+      }
+    };
+    window.fetch = trackedFetch;
+
+    return () => {
+      window.fetch = originalFetch;
+      window.clearTimeout(hideTimer);
+      window.removeEventListener('lgm:mutation-loading-start', handleStart);
+      window.removeEventListener('lgm:mutation-loading-end', handleEnd);
+    };
+  }, []);
 
   useEffect(() => { const fn = () => setShowProfileModal(true); window.addEventListener('lgm:open-profile', fn); return () => window.removeEventListener('lgm:open-profile', fn); }, []);
 
@@ -322,7 +366,7 @@ export default function App() {
       if (document.visibilityState !== 'visible') return;
       void db.refreshRemote().catch((error) => console.error('API refresh failed:', error));
     };
-    const intervalId = window.setInterval(refresh, 60_000);
+    const intervalId = window.setInterval(refresh, 120_000);
     return () => window.clearInterval(intervalId);
   }, [currentUser]);
 
@@ -473,6 +517,19 @@ export default function App() {
 
   return (
     <div className="maritim-app flex flex-col font-sans">
+      {mutationLoading && (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-label="Memproses data"
+          className="pointer-events-none fixed left-1/2 top-1/2 z-[100] -translate-x-1/2 -translate-y-1/2"
+        >
+          <div className="flex min-w-[210px] items-center gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-5 py-4 text-sm font-bold text-slate-700 shadow-xl backdrop-blur-md">
+            <span className="lgm-spinner h-5 w-5 shrink-0" />
+            <span>Memproses data...</span>
+          </div>
+        </div>
+      )}
       {loginToast && (
         <div role="status" className="fixed right-5 top-5 z-50 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700 shadow-lg shadow-emerald-900/10">
           {loginToast}

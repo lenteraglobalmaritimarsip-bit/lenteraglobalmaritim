@@ -89,7 +89,7 @@ export const Header: React.FC<HeaderProps> = ({
       }
     };
     refreshPdaNotifications();
-    const intervalId = window.setInterval(refreshPdaNotifications, 30000);
+    const intervalId = window.setInterval(refreshPdaNotifications, 60_000);
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') refreshPdaNotifications();
     };
@@ -116,7 +116,7 @@ export const Header: React.FC<HeaderProps> = ({
         });
     };
     refreshFdaReceivables();
-    const intervalId = window.setInterval(refreshFdaReceivables, 30000);
+    const intervalId = window.setInterval(refreshFdaReceivables, 60_000);
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') refreshFdaReceivables();
     };

@@ -235,6 +235,9 @@ export const createPdaPreviewHtml = (
     th{background:#dbe8f2;text-align:center;font-weight:700}thead th:nth-child(2){text-align:center}
     th:nth-child(1){width:5%}th:nth-child(2){width:38%}th:nth-child(3){width:5%}
     th:nth-child(4){width:6%}th:nth-child(5){width:10%}th:nth-child(6){width:13%}th:nth-child(7){width:23%}
+    td:nth-child(2){white-space:normal!important;overflow-wrap:anywhere;word-break:break-word;line-height:1.35}
+    td:nth-child(7){white-space:normal!important;overflow-wrap:anywhere;word-break:break-word;line-height:1.35}
+    tbody tr{break-inside:avoid;page-break-inside:avoid}
     .number{text-align:center}.amount{text-align:right;white-space:nowrap}
     .category td{background:#214f84;color:#fff;font-weight:700;text-transform:uppercase;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .total{font-weight:700}.total td:first-child,.subtotal td:first-child{text-align:right}.subtotal{background:#dbe8f2;font-weight:700}

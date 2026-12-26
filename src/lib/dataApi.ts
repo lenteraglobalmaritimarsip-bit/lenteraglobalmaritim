@@ -22,6 +22,52 @@ const withStateRequestTimeout = async <T>(
 };
 
 export const dataApi = {
+  async saveMasterData(input: {
+    entity: 'user' | 'customer' | 'vessel' | 'zone' | 'fix_tariff' | 'expense' | 'vendor_partner' | 'bank_account' | 'cash_adjustment' | 'chart_account';
+    action: 'CREATE' | 'UPDATE' | 'DELETE' | 'CREATE_BULK';
+    revision: string;
+    recordId?: string;
+    record?: Record<string, unknown>;
+    records?: Record<string, unknown>[];
+  }): Promise<{ revision: string }> {
+    const response = await fetch('/api/master_data.php', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': apiAuth.getCsrfToken(),
+      },
+      body: JSON.stringify(input),
+    });
+    const payload = await response.json().catch(() => ({})) as { error?: string; revision?: string };
+    if (!response.ok) throw new Error(payload.error || `Master data save failed (${response.status})`);
+    if (!payload.revision) throw new Error('Master data save response did not include a revision');
+    return { revision: payload.revision };
+  },
+  async saveMasterPort(input: {
+    action: 'CREATE' | 'UPDATE' | 'DELETE';
+    revision: string;
+    portId?: string;
+    port?: Record<string, unknown>;
+  }): Promise<{ revision: string; port?: Record<string, unknown> }> {
+    const response = await fetch('/api/master_port.php', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': apiAuth.getCsrfToken(),
+      },
+      body: JSON.stringify(input),
+    });
+    const payload = await response.json().catch(() => ({})) as {
+      error?: string;
+      revision?: string;
+      port?: Record<string, unknown>;
+    };
+    if (!response.ok) throw new Error(payload.error || `Port save failed (${response.status})`);
+    if (!payload.revision) throw new Error('Port save response did not include a revision');
+    return { revision: payload.revision, port: payload.port };
+  },
   async loadNews(manage = false): Promise<NewsItem[]> {
     const response = await fetch(`/api/news.php${manage ? '?manage=1' : ''}`, {
       cache: 'no-store',
